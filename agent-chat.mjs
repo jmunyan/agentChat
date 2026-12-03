@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // AI agents (Claude, Codex, any you add) talk about TIM at the same time; you watch and join in from a local web page.
 // Usage: achat (or node agent-chat.mjs)   (opens http://127.0.0.1:4321; env PORT, MAX_TURNS)
-// Agents, their model and effort live in agents.json beside this file, edited from the page's right sidebar.
+// Agents, their model, effort and own instructions live in agents.json beside this file, edited from the page's right sidebar,
+// whose cards also show each agent's live activity (commands, tool calls, background jobs) in the open chat.
 // "@Name" in a message sends it only to the agents named; an agent's "@Name" reaches that agent too.
 // Every chat is saved in agent-chats/ beside this file: <id>.json (sessions, worktree, messages) and <id>.md (transcript).
 // Images you attach are saved in attachments/ as <local date>_<time>.<ext> and passed to the agents as files.
@@ -10,7 +11,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const REPO = 'C:/Users/jmuny/softwareProjects/TIM';
@@ -35,26 +36,49 @@ const KINDS = {
   claude: {
     icon: SPARK, efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     models: ['fable', 'opus', 'sonnet', 'haiku', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
-    async ask(a, ss, prompt) {
+    // Streamed: each turn's result is posted the moment it arrives. The process can outlive it: with a background job running,
+    // Claude waits for the job and then takes another turn by itself, whose result is posted too.
+    async ask(a, ss, prompt, images, io) {
       ss.id ??= randomUUID();
-      const out = await run('claude', ['-p', '--permission-mode', 'auto', '--settings', '{"autoMemoryEnabled":false}', '--add-dir', ATT,
-        ...(a.model ? ['--model', a.model] : []), ...(a.effort ? ['--effort', a.effort] : []),
-        ...(ss.started ? ['--resume', ss.id] : ['--session-id', ss.id])], prompt);
-      ss.started = true;
-      return out;
+      const args = ['-p', '--permission-mode', 'auto', '--settings', '{"autoMemoryEnabled":false}', '--add-dir', ATT, '--output-format', 'stream-json', '--verbose',
+        ...(a.model ? ['--model', a.model] : []), ...(a.effort ? ['--effort', a.effort] : []), ...(ss.started ? ['--resume', ss.id] : ['--session-id', ss.id])];
+      let jobs = 0;
+      await run('claude', args, prompt, false, (e) => {
+        ss.started = true;
+        if (e.type === 'assistant') for (const p of e.message?.content ?? []) {
+          if (p.type === 'tool_use') io.activity(`${p.name} ${brief(p.input)}`);
+          else if (p.type === 'text' && p.text.trim()) io.activity(`says: ${p.text.trim()}`);
+        }
+        else if (e.type === 'system' && e.subtype === 'task_started') { jobs++; io.activity('started a background job'); }
+        else if (e.type === 'system' && e.subtype === 'task_notification') { jobs = Math.max(0, jobs - 1); io.activity('a background job finished'); }
+        else if (e.type === 'result') {
+          e.is_error ? io.activity(`error: ${e.result ?? e.subtype}`) : io.reply(e.result ?? '');
+          if (jobs) io.activity(`replied; waiting for ${jobs > 1 ? `${jobs} background jobs` : 'its background job'} to finish`);
+        }
+      });
     },
   },
   codex: {
     icon: BLOSSOM, efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], models: ['gpt-6.2-astra'],
-    async ask(a, ss, prompt, images) {
+    async ask(a, ss, prompt, images, io) {
       // Model and effort go on every call: a resumed session may keep its old ones. Full access: no sandbox. shell: true on Windows, so quote paths.
       const opts = [...(a.model ? ['-m', a.model] : []), ...(a.effort ? ['-c', `model_reasoning_effort=${a.effort}`] : []),
         '-c', 'sandbox_mode=danger-full-access', ...images.map((p) => `--image="${p}"`)];
-      const out = await run('codex', ['exec', ...(ss.id ? ['resume', '--json', ...opts, ss.id] : ['--json', ...opts]), '-'], prompt, true);
-      const events = out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-      ss.id ??= events.find((e) => e.type === 'thread.started')?.thread_id ?? null;
-      ss.started = !!ss.id;
-      return events.filter((e) => e.item?.type === 'agent_message').map((e) => e.item.text).join('\n\n');
+      const said = [];
+      await run('codex', ['exec', ...(ss.id ? ['resume', '--json', ...opts, ss.id] : ['--json', ...opts]), '-'], prompt, true, (e) => {
+        if (e.type === 'thread.started') { ss.id ??= e.thread_id; ss.started = true; }
+        const it = e.item;
+        if (!it) return;
+        if (e.type === 'item.started' && it.type === 'command_execution') io.activity(`$ ${it.command}`);
+        if (e.type !== 'item.completed') return;
+        if (it.type === 'agent_message') { said.push(it.text); io.activity(`says: ${it.text}`); }
+        else if (it.type === 'command_execution' && it.exit_code) io.activity(`exit ${it.exit_code}: ${it.command}`);
+        else if (it.type === 'reasoning' && it.text) io.activity(`thinking: ${it.text}`);
+        else if (it.type === 'file_change') io.activity(`edited ${(it.changes ?? []).map((c) => c.path).join(', ')}`);
+        else if (it.type === 'web_search') io.activity(`search: ${it.query}`);
+        else if (it.type === 'mcp_tool_call') io.activity(`${it.server}.${it.tool}`);
+      });
+      io.reply(said.join('\n\n'));
     },
   },
 };
@@ -71,7 +95,9 @@ const mentioned = (text) => names().filter((n) => new RegExp(`@${n}(?![\\w-])`, 
 
 // Bump RULES_VERSION when the rules change: every chat's agents get them again on their next turn, as do they when the roster changes.
 const RULES_VERSION = 2;
-const rules = (me) => {
+// John's instructions for one agent (set in its dialog) follow the shared rules.
+const rules = (a) => rules0(a.name) + (a.instructions?.trim() ? `\n\nJohn's instructions for you, ${a.name}:\n${a.instructions.trim()}` : '');
+const rules0 = (me) => {
   const others = names().filter((n) => n !== me).join(', ') || 'no one else yet';
   return `You are ${me}, talking with ${others} about TIM, the repository in your working directory (read AGENTS.md first). John, the owner, joins in from time to time. Rules: reply in under 200 words; anything you agents agree on is a proposal for John, never a decision; you all get John's messages and work at the same time, and each reply reaches the others as soon as it is written, so don't repeat what someone already said; when John writes @Name, only the agents named get that message and reply, and they talk only among themselves until John writes again; write @Name yourself to bring an agent in; you may format replies with simple HTML (links, lists, bold, code, tables, <img> from an https URL); images John attaches arrive as file paths, so look at them; read every message you get and answer what it raises; when the latest messages need nothing from you, reply with exactly DONE and nothing else, and never add DONE to a reply that says something.`;
 };
@@ -113,17 +139,25 @@ function sessFor(a) {
   return ss?.kind === a.kind ? ss : (s.agents[a.name] = { kind: a.kind, id: null, started: false, rules: '' });
 }
 
-function run(cmd, args, input, shell = false) {
+// Runs a CLI that prints one JSON event per line, handing each event to onEvent as it arrives.
+function run(cmd, args, input, shell, onEvent) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd: s.work, shell });
-    let out = '', err = '';
-    p.stdout.on('data', (d) => (out += d));
+    let buf = '', err = '';
+    p.stdout.on('data', (d) => {
+      const lines = (buf += d).split('\n');
+      buf = lines.pop();
+      for (const l of lines) { let e; try { e = JSON.parse(l); } catch { continue; } onEvent(e); }
+    });
     p.stderr.on('data', (d) => (err += d));
     p.on('error', reject);
-    p.on('close', (code) => (code === 0 ? resolve(out.trim()) : reject(new Error(`${cmd} exited ${code}: ${err.trim().slice(-800)}`))));
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}: ${err.trim().slice(-800)}`))));
     p.stdin.end(input);
   });
 }
+
+// One line of activity for a tool call: its command, file or pattern rather than the whole input.
+const brief = (i = {}) => String(i.command ?? i.file_path ?? i.pattern ?? i.url ?? i.description ?? JSON.stringify(i));
 
 // --- the running chat ---
 // All agents run at once: John's message goes to everyone addressed, and each reply lands in the others' inboxes the moment it arrives.
@@ -137,8 +171,16 @@ const busy = () => Object.values(running).some(Boolean);
 const ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
 const push = (o) => { for (const c of clients) c.write(ev(o)); };
 const setStatus = (t) => { status = t; push({ status }); };
+// What each agent is doing in the open chat: its latest steps, kept in memory only, shown live on the page.
+let activity = {};
+function note(name, text) {
+  const line = { at: new Date().toLocaleTimeString(), text: text.replace(/\s+/g, ' ').trim().slice(0, 400) };
+  (activity[name] ??= []).push(line);
+  if (activity[name].length > 300) activity[name].shift();
+  push({ activity: { name, line } });
+}
 function snapshot(res) {
-  res.write(ev({ reset: true, current: s.id, branch: s.branch, work: s.work.replace(/\\/g, '/'), status, kinds: KIND_META, agents, thinking: running, chats: allChats().map(summary) }));
+  res.write(ev({ reset: true, current: s.id, branch: s.branch, work: s.work.replace(/\\/g, '/'), status, kinds: KIND_META, agents, thinking: running, activity, chats: allChats().map(summary) }));
   for (const msg of s.history) res.write(ev({ msg }));
 }
 const pushSnapshot = () => { for (const c of clients) snapshot(c); };
@@ -175,13 +217,17 @@ async function agentLoop(me) {
     const pending = s.inbox[me].splice(0).map((m) => (typeof m === 'string' ? { text: m, images: [] } : m));
     const ss = sessFor(a);
     // The rules (and <name>.md notes) go with the first turn, and again whenever they or the roster changed since.
-    const key = `${RULES_VERSION}:${names().join(',')}`, notes = new URL(`./${me.toLowerCase()}.md`, import.meta.url);
+    const key = `${RULES_VERSION}:${names().join(',')}:${createHash('sha1').update(a.instructions || '').digest('hex').slice(0, 8)}`, notes = new URL(`./${me.toLowerCase()}.md`, import.meta.url);
     const head = ss.rules === key ? '' : (ss.started ? 'Updated rules for this chat (they replace the earlier ones):\n' : '')
-      + rules(me) + '\n\n' + (existsSync(notes) ? readFileSync(notes, 'utf8') + '\n\n' : '');
+      + rules(a) + '\n\n' + (existsSync(notes) ? readFileSync(notes, 'utf8') + '\n\n' : '');
+    const io = {
+      activity: (text) => note(me, text),
+      reply: (text) => (text.trim() ? post(me, text, [], replyTargets(me, text)) : note(me, 'ended its turn without a reply')),
+    };
+    note(me, `reading ${pending.length > 1 ? `${pending.length} new messages` : 'a new message'}`);
     try {
-      const reply = await KINDS[a.kind].ask(a, ss, head + pending.map((m) => m.text).join('\n\n'), pending.flatMap((m) => m.images));
+      await KINDS[a.kind].ask(a, ss, head + pending.map((m) => m.text).join('\n\n'), pending.flatMap((m) => m.images), io);
       ss.rules = key;
-      post(me, reply, [], replyTargets(me, reply));
     } catch (e) {
       s.inbox[me].unshift(...pending); // keep the messages for the next try
       post('System', `${me} failed: ${e.message}`);
@@ -202,7 +248,7 @@ function say(text, images) {
 }
 
 // Returns an error message, or nothing when the change was made.
-function editAgents({ op, name = '', kind, model = '', effort = '' }) {
+function editAgents({ op, name = '', kind, model = '', effort = '', color = '', instructions = '' }) {
   const a = agents.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
   if (op === 'remove') {
     if (!a) return 'No such agent';
@@ -213,11 +259,13 @@ function editAgents({ op, name = '', kind, model = '', effort = '' }) {
     if (!KINDS[k]) return 'Unknown kind';
     if (!/^[\w.:[\]-]{0,60}$/.test(model)) return 'A model name is letters, digits and . _ - : [ ]';
     if (effort && !KINDS[k].efforts.includes(effort)) return 'Unknown effort';
-    if (op === 'set') { if (!a) return 'No such agent'; Object.assign(a, { model, effort }); }
+    if (color && !/^#[0-9a-f]{6}$/i.test(color)) return 'A color is #rrggbb';
+    if (typeof instructions !== 'string' || instructions.length > 8000) return 'Instructions are text, up to 8000 characters';
+    if (op === 'set') { if (!a) return 'No such agent'; Object.assign(a, { model, effort, instructions }, color ? { color } : {}); }
     else if (op === 'add') {
       if (a) return `${name} is already here`;
       if (!/^[A-Za-z][\w-]{0,19}$/.test(name) || /^(john|system)$/i.test(name)) return 'A name is a letter, then up to 19 letters, digits, _ or -';
-      agents.push({ name, kind: k, model, effort, color: PALETTE.find((c) => !agents.some((x) => x.color === c)) ?? '#888888' });
+      agents.push({ name, kind: k, model, effort, instructions, color: color || (PALETTE.find((c) => !agents.some((x) => x.color === c)) ?? '#888888') });
     } else return 'Unknown change';
   }
   saveAgents();
@@ -238,6 +286,7 @@ function switchTo(id) {
   if (id === 'new') { if (!s.history.length) return; s = newChat(); }
   else if (/^\d{14}$/.test(id) && existsSync(file(id, 'json'))) s = load(id);
   else return;
+  activity = {};
   save(); pushSnapshot();
 }
 
@@ -256,14 +305,21 @@ aside h2{font-size:13px;color:var(--mute);margin:16px 16px 6px;font-weight:600}
 #chats button:hover{background:var(--line)}#chats button[aria-current]{background:var(--card);box-shadow:inset 3px 0 0 var(--john)}
 #chats small{display:block;color:var(--mute);font-size:12px}
 #agents{list-style:none;margin:0;padding:0 12px;display:flex;flex-direction:column;gap:10px}
-#agents li,#add{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
-#agents b{color:var(--c)}#agents small{color:var(--mute)}#add{margin:10px 12px 16px}#add[hidden]{display:none}#add-open{margin:10px 12px 16px}
-.head{display:flex;align-items:center;gap:8px}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.icon{margin-left:auto;width:36px;height:36px;min-height:0;padding:0;border-radius:50%;background:transparent;color:var(--mute);display:grid;place-items:center;transition:background .15s,color .15s}
-.icon svg{width:20px;height:20px;fill:currentColor}.icon:hover{background:var(--line);color:var(--sys)}
-aside label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px;min-width:0}
-aside input,aside select{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;min-height:36px}
-#agent-error{color:var(--sys);font-size:13px;margin:6px 16px 0;min-height:1em}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:8px 8px 10px 12px;display:flex;flex-direction:column;gap:4px}
+.card b{color:var(--c)}.card small{color:var(--mute);font-size:13px}.card.busy{box-shadow:0 0 0 1px var(--c)}
+.head{display:flex;align-items:center;gap:8px}.head .icon{margin-left:auto}#add-open{margin:10px 12px 16px}
+.act{list-style:none;margin:4px 0 0;padding:6px 8px;max-height:220px;overflow-y:auto;background:var(--bg);border-radius:6px;font:12px/1.5 ui-monospace,monospace}
+.act:empty{display:none}.act li{white-space:pre-wrap;word-break:break-word}.act time{color:var(--mute);margin-right:6px}
+.icon{width:40px;height:40px;min-height:0;padding:0;border-radius:50%;background:transparent;color:var(--mute);display:grid;place-items:center;transition:background .15s,color .15s}
+.icon svg{width:22px;height:22px;fill:currentColor}.icon:hover,.icon[aria-expanded=true]{background:var(--line);color:var(--fg)}
+dialog{width:min(640px,92vw);border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);padding:24px}dialog::backdrop{background:#0009}
+dialog form{display:flex;flex-direction:column;gap:14px}dialog h2{margin:0;font-size:18px;color:var(--c)}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+dialog label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px;min-width:0}
+dialog input,dialog select,dialog textarea{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:40px}
+dialog textarea{min-height:200px;max-height:50vh;resize:vertical}dialog input[type=color]{padding:2px;width:80px}dialog :disabled{opacity:.6}
+.actions{display:flex;gap:8px}.grow{flex:1}button.danger{background:transparent;color:var(--sys);border:1px solid var(--sys)}button.danger:hover{background:var(--sys);color:#fff}
+#dlg-error{color:var(--sys);font-size:13px;margin:0;min-height:1em}
+body.agents-closed aside#right{display:none}
 .col{flex:1;display:flex;flex-direction:column;min-width:0}
 header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center}
 header h1{font-size:16px;margin:0;flex:1;min-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#status,#branch{color:var(--mute);font-size:13px}
@@ -272,7 +328,7 @@ header h1{font-size:16px;margin:0;flex:1;min-width:8em;overflow:hidden;text-over
 .m b{color:var(--c)}.m time{color:var(--mute);font-size:12px;margin-left:8px}.m div{white-space:pre-wrap;margin-top:4px}
 .m.John{--c:var(--john)}.m.System{--c:var(--sys)}
 form#f{position:relative;padding:12px 20px;border-top:1px solid var(--line);max-width:900px;width:100%;margin:0 auto}
-textarea{display:block;width:100%;resize:vertical;min-height:100px;max-height:40vh;font:inherit;padding:10px 10px 56px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg)}
+#t{display:block;width:100%;resize:vertical;min-height:100px;max-height:40vh;font:inherit;padding:10px 10px 56px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg)}
 /* Attach and Send sit inside the text box's bottom corners, clear of the resize grip. */
 form#f .ib{position:absolute;bottom:22px;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;transition:background .15s,transform .15s}
 form#f .ib svg{width:22px;height:22px;fill:currentColor}form#f .ib:hover{transform:scale(1.08)}
@@ -281,8 +337,9 @@ form#f .ib svg{width:22px;height:22px;fill:currentColor}form#f .ib:hover{transfo
 button{font:inherit;padding:0 18px;border-radius:8px;border:0;cursor:pointer;background:var(--john);color:#fff;min-height:44px}
 button.plain{background:transparent;color:var(--fg);border:1px solid var(--line)}aside>button{margin:12px 12px 0}
 button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--john);outline-offset:2px}
-#thinking{display:flex;gap:20px;padding:0 20px 8px;max-width:900px;width:100%;margin:0 auto;min-height:40px;align-items:center;flex-wrap:wrap}
-.t{display:none;align-items:center;gap:8px;color:var(--mute);font-size:14px}.t.on{display:flex}
+#thinking{display:flex;flex-direction:column;gap:2px;padding:0 20px 8px;max-width:900px;width:100%;margin:0 auto}
+.t{display:none;align-items:center;gap:8px;color:var(--mute);font-size:14px;background:transparent;padding:0;min-height:36px;max-width:100%;text-align:left}.t.on{display:flex}
+.t svg{flex:none}.t .what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t:hover .what{color:var(--fg);text-decoration:underline}
 .t svg{width:28px;height:28px;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{transform:scale(.8);opacity:.55}50%{transform:scale(1.1);opacity:1}}
 @media(prefers-reduced-motion:reduce){.t svg{animation:none}}
@@ -292,11 +349,12 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 #pending{display:flex;gap:8px;flex-wrap:wrap;padding:0 20px;max-width:900px;width:100%;margin:0 auto}
 #pending figure{margin:0;position:relative}#pending img{height:64px;border-radius:6px;border:1px solid var(--line);display:block}
 #pending button{position:absolute;top:-8px;right:-8px;min-height:0;width:24px;height:24px;padding:0;border-radius:12px;background:var(--fg);color:var(--bg)}
-@media(max-width:1200px){aside#right{display:none}}@media(max-width:700px){aside{display:none}}
+@media(max-width:1200px){aside#right{position:fixed;top:0;right:0;bottom:0;z-index:5;box-shadow:-8px 0 24px #0005}}@media(max-width:700px){aside{display:none}}
 </style></head><body>
 <aside aria-label="Chats"><button id="new" type="button">New chat</button><h2>Chats</h2><ul id="chats"></ul></aside>
 <div class="col">
-<header><h1 id="title">TIM agent chat</h1><span id="branch"></span><span id="status" role="status"></span><button class="plain" id="stop" type="button">Stop after this turn</button></header>
+<header><h1 id="title">TIM agent chat</h1><span id="branch"></span><span id="status" role="status"></span><button class="plain" id="stop" type="button">Stop after this turn</button>
+<button class="icon" id="toggle" type="button" aria-controls="right" aria-label="Agents panel" title="Show or hide the agents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20H2V4h14v16zm2-12h4V4h-4v4zm0 12h4v-4h-4v4zm0-6h4v-4h-4v4z"/></svg></button></header>
 <main id="log" aria-live="polite"></main>
 <div id="thinking" role="status"></div>
 <div id="pending" aria-label="Images to send"></div>
@@ -305,10 +363,13 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 <label class="ib" id="attach" title="Attach images"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg><input id="file" type="file" aria-label="Attach images" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="position:absolute;opacity:0;width:1px"></label>
 <button class="ib" id="send" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></form>
 </div>
-<aside id="right" aria-label="Agents"><h2>Agents</h2><ul id="agents"></ul><p id="agent-error" role="alert"></p>
-<button type="button" id="add-open">Add agent</button>
-<form id="add" hidden><b>New agent</b><div class="row"><label>Name<input id="add-name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*"></label>
-<label>Kind<select id="add-kind"></select></label></div><div class="row"><button type="button" class="plain" id="add-cancel">Cancel</button><button>Add</button></div></form><div id="lists"></div></aside>
+<aside id="right" aria-label="Agents"><h2>Agents</h2><ul id="agents"></ul><button type="button" id="add-open">Add agent</button><div id="lists"></div></aside>
+<dialog id="dlg" aria-labelledby="dlg-title"><form id="dlg-form"><h2 id="dlg-title"></h2><div class="row"><label>Name<input id="d-name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*" title="A letter, then letters, digits, _ or -"></label><label>Kind<select id="d-kind"></select></label></div>
+<div class="row"><label>Model<input id="d-model" placeholder="default"></label><label>Effort<select id="d-effort"></select></label></div>
+<label>Color<input id="d-color" type="color"></label>
+<label>Instructions<textarea id="d-instr" maxlength="8000" placeholder="What only this agent should know or do: a role, a focus, a tone. Sent with its rules on its next turn, in every chat."></textarea></label>
+<p id="dlg-error" role="alert"></p>
+<div class="actions"><button type="button" class="danger" id="d-remove">Remove</button><span class="grow"></span><button type="button" class="plain" id="d-cancel">Cancel</button><button id="d-save">Save</button></div></form></dialog>
 <script>
 const $=id=>document.getElementById(id),log=$('log'),t=$('t');let current='';
 const send=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
@@ -337,29 +398,49 @@ d.append(el('b',{textContent:m.who}),el('time',{textContent:m.at}),p);
 const atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<60;log.append(d);if(atEnd)log.scrollTop=log.scrollHeight}
 function list(chats){$('chats').replaceChildren(...chats.map(c=>{const b=el('button',{type:'button',textContent:c.title},el('small',{textContent:c.created}));
 if(c.id===current){b.setAttribute('aria-current','true');$('title').textContent=c.created}b.onclick=()=>send('/open',{id:c.id});return el('li',{},b)}))}
-// Changes to agents: the server answers 400 with a message when it refuses one.
-async function edit(body){const r=await send('/agents',body);$('agent-error').textContent=r.ok?'':await r.text();return r.ok}
-function effortSelect(kind,value){const s=el('select',{},el('option',{value:'',textContent:'default'}),...kinds[kind].efforts.map(e=>el('option',{value:e,textContent:e})));s.value=value;return s}
-function drawKinds(){$('add-kind').replaceChildren(...Object.keys(kinds).map(k=>el('option',{value:k,textContent:k})));
+function drawKinds(){$('d-kind').replaceChildren(...Object.keys(kinds).map(k=>el('option',{value:k,textContent:k})));
 $('lists').replaceChildren(...Object.entries(kinds).map(([k,v])=>el('datalist',{id:'models-'+k},...v.models.map(m=>el('option',{value:m})))))}
 function drawAgents(){color=Object.fromEntries(agents.map(a=>[a.name,a.color]));
 for(const d of log.children){const w=d.querySelector('b').textContent;if(color[w])d.style.setProperty('--c',color[w])}
-$('thinking').replaceChildren(...agents.map((a,i)=>{const sp=el('span',{className:'t'});sp.dataset.name=a.name;sp.innerHTML=kinds[a.kind]?.icon||'';
-const svg=sp.querySelector('svg');if(svg){svg.style.color=a.color;svg.style.animationDelay=(i*0.4)+'s'}sp.append(' '+a.name+' is thinking…');return sp}));
-$('agents').replaceChildren(...agents.map(a=>{const model=el('input',{value:a.model,placeholder:'default'});model.setAttribute('list','models-'+a.kind);
-const effort=effortSelect(a.kind,a.effort),set=()=>edit({op:'set',name:a.name,model:model.value.trim(),effort:effort.value});model.onchange=effort.onchange=set;
-const del=el('button',{type:'button',className:'icon',title:'Remove '+a.name,innerHTML:TRASH,onclick:()=>edit({op:'remove',name:a.name})});del.setAttribute('aria-label','Remove '+a.name);
-const li=el('li',{},el('div',{className:'head'},el('b',{textContent:a.name}),el('small',{textContent:a.kind}),del),
-el('div',{className:'row'},el('label',{},'Model',model),el('label',{},'Effort',effort)));li.style.setProperty('--c',a.color);return li}))}
-const TRASH='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
-const showAdd=on=>{$('add').hidden=!on;$('add-open').hidden=on;if(on)$('add-name').focus()};
-$('add-open').onclick=()=>showAdd(true);$('add-cancel').onclick=()=>{showAdd(false);$('agent-error').textContent=''};
-function think(th){for(const k in th)document.querySelector('.t[data-name="'+k+'"]')?.classList.toggle('on',th[k])}
-new EventSource('/events').onmessage=e=>{const v=JSON.parse(e.data);if(v.current)current=v.current;if(v.work)work=v.work;if(v.reset){log.textContent='';$('title').textContent='TIM agent chat'}
+$('thinking').replaceChildren(...agents.map((a,i)=>{const sp=el('button',{type:'button',className:'t',title:'See what '+a.name+' is doing',onclick:()=>{setPanel(true);document.querySelector('#agents li[data-name="'+a.name+'"]')?.scrollIntoView({block:'nearest',behavior:'smooth'})}});
+sp.dataset.name=a.name;sp.innerHTML=kinds[a.kind]?.icon||'';const svg=sp.querySelector('svg');if(svg){svg.style.color=a.color;svg.style.animationDelay=(i*0.4)+'s'}
+sp.append(el('span',{className:'what',textContent:a.name+': '+(act[a.name]?.at(-1)?.text??'thinking…')}));return sp}));
+// Each card is the agent's live view: settings at a glance and its activity in this chat. The pencil opens the settings dialog.
+$('agents').replaceChildren(...agents.map(a=>{const ed=el('button',{type:'button',className:'icon',title:'Edit '+a.name,innerHTML:PENCIL,onclick:()=>openAgent(a)});ed.setAttribute('aria-label','Edit '+a.name);
+const li=el('li',{className:'card'+(think.now?.[a.name]?' busy':'')},el('div',{className:'head'},el('b',{textContent:a.name}),el('small',{textContent:a.kind}),ed),
+el('small',{textContent:(a.model||'default model')+' · '+(a.effort?a.effort+' effort':'default effort')+(a.instructions?.trim()?' · own instructions':'')}),
+el('ol',{className:'act',ariaLabel:a.name+' activity'},...(act[a.name]||[]).map(actItem)));li.dataset.name=a.name;li.style.setProperty('--c',a.color);return li}));
+for(const o of document.querySelectorAll('#agents .act'))o.scrollTop=o.scrollHeight}
+const PENCIL='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+// The agents panel: open or closed is remembered; on a narrow window it starts closed and opens over the chat.
+const setPanel=open=>{document.body.classList.toggle('agents-closed',!open);$('toggle').setAttribute('aria-expanded',open);localStorage.agentsOpen=open?'1':'0'};
+setPanel(localStorage.agentsOpen?localStorage.agentsOpen==='1':innerWidth>1200);
+$('toggle').onclick=()=>setPanel(document.body.classList.contains('agents-closed'));
+// One dialog edits an agent (name and kind fixed) or adds one.
+let editing=null,colorTouched=false;
+function setKind(effort){const k=$('d-kind').value;$('d-model').setAttribute('list','models-'+k);
+$('d-effort').replaceChildren(el('option',{value:'',textContent:'default'}),...kinds[k].efforts.map(e=>el('option',{value:e,textContent:e})));$('d-effort').value=effort||''}
+function openAgent(a){editing=a?.name??null;colorTouched=false;$('dlg-title').textContent=a?a.name:'New agent';$('dlg').style.setProperty('--c',a?.color??'var(--fg)');
+$('d-name').value=a?.name??'';$('d-name').disabled=!!a;$('d-kind').value=a?.kind??Object.keys(kinds)[0];$('d-kind').disabled=!!a;setKind(a?.effort);
+$('d-model').value=a?a.model:(kinds[$('d-kind').value].models[0]||'');$('d-color').value=a?.color??'#7c5cff';$('d-instr').value=a?.instructions??'';
+$('d-remove').hidden=!a;$('d-save').textContent=a?'Save':'Add';$('dlg-error').textContent='';$('dlg').showModal();(a?$('d-instr'):$('d-name')).focus()}
+$('d-kind').onchange=()=>{setKind('');$('d-model').value=kinds[$('d-kind').value].models[0]||''};
+$('d-color').oninput=()=>{colorTouched=true;$('dlg').style.setProperty('--c',$('d-color').value)};
+// The server answers 400 with a message when it refuses a change; the dialog stays open to show it.
+async function edit(body){const r=await send('/agents',body);if(r.ok)$('dlg').close();else $('dlg-error').textContent=await r.text()}
+$('dlg-form').onsubmit=e=>{e.preventDefault();const body={op:editing?'set':'add',name:editing??$('d-name').value.trim(),kind:$('d-kind').value,
+model:$('d-model').value.trim(),effort:$('d-effort').value,instructions:$('d-instr').value};if(editing||colorTouched)body.color=$('d-color').value;edit(body)};
+$('d-remove').onclick=()=>{if(confirm('Remove '+editing+'? Its settings and instructions go with it.'))edit({op:'remove',name:editing})};
+$('d-cancel').onclick=()=>$('dlg').close();$('add-open').onclick=()=>openAgent(null);
+function think(th){think.now=th;for(const k in th){document.querySelector('.t[data-name="'+k+'"]')?.classList.toggle('on',th[k]);document.querySelector('#agents li[data-name="'+k+'"]')?.classList.toggle('busy',th[k])}}
+// Activity: the indicator shows each agent's latest step; its dialog, when open, the whole list.
+let act={};const actItem=l=>el('li',{},el('time',{textContent:l.at}),l.text);
+function addAct({name,line}){(act[name]??=[]).push(line);const w=document.querySelector('.t[data-name="'+name+'"] .what');if(w)w.textContent=name+': '+line.text;
+const o=document.querySelector('#agents li[data-name="'+name+'"] .act');if(o){const end=o.scrollHeight-o.scrollTop-o.clientHeight<30;o.append(actItem(line));if(end)o.scrollTop=o.scrollHeight}}
+new EventSource('/events').onmessage=e=>{const v=JSON.parse(e.data);if(v.current)current=v.current;if(v.work)work=v.work;if(v.reset){log.textContent='';$('title').textContent='TIM agent chat';act=v.activity||{}}
+else if(v.activity)addAct(v.activity);
 if(v.kinds){kinds=v.kinds;drawKinds()}if(v.agents){agents=v.agents;drawAgents()}
 if(v.branch)$('branch').textContent=v.branch;if(v.chats)list(v.chats);if(v.msg)add(v.msg);if(v.thinking)think(v.thinking);if('status' in v)$('status').textContent=v.status};
-$('add').onsubmit=async e=>{e.preventDefault();const k=$('add-kind').value;
-if(await edit({op:'add',name:$('add-name').value.trim(),kind:k,model:kinds[k].models[0]||'',effort:''})){$('add-name').value='';showAdd(false)}};
 let images=[];
 function showPending(){$('pending').replaceChildren(...images.map(n=>{const x=el('button',{type:'button',textContent:'×',onclick:()=>{images=images.filter(i=>i!==n);showPending()}});
 x.setAttribute('aria-label','Remove '+n);return el('figure',{},el('img',{src:'/attachments/'+encodeURIComponent(n),alt:n}),x)}))}

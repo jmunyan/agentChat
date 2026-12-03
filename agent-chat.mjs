@@ -52,7 +52,7 @@ const KINDS = {
         else if (e.type === 'system' && e.subtype === 'task_started') { jobs++; io.activity('started a background job'); }
         else if (e.type === 'system' && e.subtype === 'task_notification') { jobs = Math.max(0, jobs - 1); io.activity('a background job finished'); }
         else if (e.type === 'result') {
-          e.is_error ? io.activity(`error: ${e.result ?? e.subtype}`) : io.reply(e.result ?? '');
+          e.is_error ? io.error(e.result ?? e.subtype) : io.reply(e.result ?? '');
           if (jobs) io.activity(`replied; waiting for ${jobs > 1 ? `${jobs} background jobs` : 'its background job'} to finish`);
         }
       });
@@ -67,6 +67,8 @@ const KINDS = {
       const said = [];
       await run('codex', ['exec', ...(ss.id ? ['resume', '--json', ...opts, ss.id] : ['--json', ...opts]), '-'], prompt, true, (e) => {
         if (e.type === 'thread.started') { ss.id ??= e.thread_id; ss.started = true; }
+        // Codex reports failures (a usage limit, say) as events, not on stderr; the System message quotes them.
+        if (e.type === 'error' || e.type === 'turn.failed') io.error(e.message ?? e.error?.message ?? JSON.stringify(e));
         const it = e.item;
         if (!it) return;
         if (e.type === 'item.started' && it.type === 'command_execution') io.activity(`$ ${it.command}`);
@@ -186,7 +188,7 @@ function snapshot(res) {
 const pushSnapshot = () => { for (const c of clients) snapshot(c); };
 
 function post(who, text, images = [], to = []) {
-  const msg = { who, text, images, at: new Date().toLocaleTimeString() };
+  const msg = { who, text, images, to, at: new Date().toLocaleTimeString() };
   s.history.push(msg);
   const titled = !s.title && who === 'John';
   if (titled) s.title = (text || 'Image').replace(/\s+/g, ' ').slice(0, 60);
@@ -220,7 +222,9 @@ async function agentLoop(me) {
     const key = `${RULES_VERSION}:${names().join(',')}:${createHash('sha1').update(a.instructions || '').digest('hex').slice(0, 8)}`, notes = new URL(`./${me.toLowerCase()}.md`, import.meta.url);
     const head = ss.rules === key ? '' : (ss.started ? 'Updated rules for this chat (they replace the earlier ones):\n' : '')
       + rules(a) + '\n\n' + (existsSync(notes) ? readFileSync(notes, 'utf8') + '\n\n' : '');
+    const errors = [];
     const io = {
+      error: (text) => { if (!errors.includes(text)) errors.push(text); note(me, `error: ${text}`); },
       activity: (text) => note(me, text),
       reply: (text) => (text.trim() ? post(me, text, [], replyTargets(me, text)) : note(me, 'ended its turn without a reply')),
     };
@@ -228,9 +232,10 @@ async function agentLoop(me) {
     try {
       await KINDS[a.kind].ask(a, ss, head + pending.map((m) => m.text).join('\n\n'), pending.flatMap((m) => m.images), io);
       ss.rules = key;
+      if (errors.length) post('System', `${me} reported: ${errors.join(' ')}`);
     } catch (e) {
       s.inbox[me].unshift(...pending); // keep the messages for the next try
-      post('System', `${me} failed: ${e.message}`);
+      post('System', `${me} failed: ${errors.join(' ') || e.message}`);
       break;
     }
   }
@@ -326,7 +331,9 @@ header h1{font-size:16px;margin:0;flex:1;min-width:8em;overflow:hidden;text-over
 #log{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px;max-width:900px;width:100%;margin:0 auto}
 .m{--c:var(--mute);background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:10px 14px}
 .m b{color:var(--c)}.m time{color:var(--mute);font-size:12px;margin-left:8px}.m div{white-space:pre-wrap;margin-top:4px}
-.m.John{--c:var(--john)}.m.System{--c:var(--sys)}
+.m.John{--c:var(--john)}.m.System{--c:var(--sys)}.m .to{color:var(--mute);font-size:12px;margin-left:8px}
+.mention{background:color-mix(in srgb,var(--mc) 22%,transparent);color:var(--mc);border-radius:4px;padding:0 3px;font-weight:600}
+#to{position:absolute;bottom:32px;left:84px;font-size:13px;color:var(--mute);pointer-events:none}
 form#f{position:relative;padding:12px 20px;border-top:1px solid var(--line);max-width:900px;width:100%;margin:0 auto}
 #t{display:block;width:100%;resize:vertical;min-height:100px;max-height:40vh;font:inherit;padding:10px 10px 56px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg)}
 /* Attach and Send sit inside the text box's bottom corners, clear of the resize grip. */
@@ -361,7 +368,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 <form id="f"><label for="t" style="position:absolute;left:-9999px">Message</label>
 <textarea id="t" placeholder="Say something to everyone, or start with @Name for just one. Enter sends, Shift+Enter for a new line. Paste or attach images." autofocus></textarea>
 <label class="ib" id="attach" title="Attach images"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg><input id="file" type="file" aria-label="Attach images" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="position:absolute;opacity:0;width:1px"></label>
-<button class="ib" id="send" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></form>
+<span id="to" aria-live="polite"></span><button class="ib" id="send" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></form>
 </div>
 <aside id="right" aria-label="Agents"><h2>Agents</h2><ul id="agents"></ul><button type="button" id="add-open">Add agent</button><div id="lists"></div></aside>
 <dialog id="dlg" aria-labelledby="dlg-title"><form id="dlg-form"><h2 id="dlg-title"></h2><div class="row"><label>Name<input id="d-name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*" title="A letter, then letters, digits, _ or -"></label><label>Kind<select id="d-kind"></select></label></div>
@@ -391,10 +398,19 @@ if(c.tagName==='A'){const h=local(c.getAttribute('href')||'');if(HREF.test(h))c.
 if(c.tagName==='IMG'){const s=local(c.getAttribute('src')||'');if(SRC.test(s))c.setAttribute('src',s);else c.remove()}}}
 function html(text){const body=new DOMParser().parseFromString('<body>'+text,'text/html').body;clean(body,false);return [...body.childNodes]}
 let kinds={},agents=[],color={};
+// @Name of a current agent, as the server matches it: any case, not followed by more name characters.
+const MENTION=()=>agents.length?new RegExp('@('+agents.map(a=>a.name).join('|')+')(?![A-Za-z0-9_-])','gi'):null;
+const named=text=>{const re=MENTION();return re?[...new Set([...text.matchAll(re)].map(m=>agents.find(a=>a.name.toLowerCase()===m[1].toLowerCase()).name))]:[]};
+// Mentions in a message become chips in that agent's color (not inside links or code).
+function mentionify(root){const re=MENTION();if(!re)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];
+while(w.nextNode())if(!w.currentNode.parentElement.closest('a,code,pre'))nodes.push(w.currentNode);
+for(const n of nodes){const s=n.nodeValue,ms=[...s.matchAll(re)];if(!ms.length)continue;const frag=document.createDocumentFragment();let i=0;
+for(const m of ms){const name=agents.find(a=>a.name.toLowerCase()===m[1].toLowerCase()).name,chip=el('span',{className:'mention',textContent:m[0]});
+chip.style.setProperty('--mc',color[name]);frag.append(s.slice(i,m.index),chip);i=m.index+m[0].length}frag.append(s.slice(i));n.replaceWith(frag)}}
 function add(m){const d=el('article',{className:'m '+m.who});if(color[m.who])d.style.setProperty('--c',color[m.who]);
-const p=el('div',{},...html(m.text));
+const p=el('div',{},...html(m.text));mentionify(p);
 for(const n of m.images||[]){const img=el('img',{src:'/attachments/'+encodeURIComponent(n),alt:n});p.append(el('a',{href:img.src,target:'_blank'},img))}
-d.append(el('b',{textContent:m.who}),el('time',{textContent:m.at}),p);
+d.append(el('b',{textContent:m.who}),el('time',{textContent:m.at}),...(m.to?.length?[el('span',{className:'to',textContent:'to '+m.to.join(', ')})]:[]),p);
 const atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<60;log.append(d);if(atEnd)log.scrollTop=log.scrollHeight}
 function list(chats){$('chats').replaceChildren(...chats.map(c=>{const b=el('button',{type:'button',textContent:c.title},el('small',{textContent:c.created}));
 if(c.id===current){b.setAttribute('aria-current','true');$('title').textContent=c.created}b.onclick=()=>send('/open',{id:c.id});return el('li',{},b)}))}
@@ -448,7 +464,8 @@ async function upload(files){for(const file of files){if(!/^image\\/(png|jpeg|gi
 const r=await fetch('/upload',{method:'POST',headers:{'Content-Type':file.type},body:file});if(r.ok)images.push((await r.json()).name)}showPending()}
 $('file').onchange=e=>{upload(e.target.files);e.target.value=''};
 t.onpaste=e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();upload(files)}};
-$('f').onsubmit=e=>{e.preventDefault();const v=t.value.trim();if(v||images.length){send('/say',{text:v,images});t.value='';images=[];showPending()}};
+$('f').onsubmit=e=>{e.preventDefault();const v=t.value.trim();if(v||images.length){send('/say',{text:v,images});t.value='';$('to').textContent='';images=[];showPending()}};
+t.oninput=()=>{const n=named(t.value);$('to').textContent=n.length?'To '+n.join(' and ')+' only':''};
 t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}};
 $('stop').onclick=()=>send('/stop');$('new').onclick=()=>send('/open',{id:'new'});
 </script></body></html>`;

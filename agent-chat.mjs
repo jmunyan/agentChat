@@ -193,7 +193,9 @@ function post(who, text, images = [], to = []) {
   const titled = !s.title && who === 'John';
   if (titled) s.title = (text || 'Image').replace(/\s+/g, ' ').slice(0, 60);
   const paths = images.map((n) => ATT + n);
-  const forAgents = { text: [`${who}: ${text}`, ...paths.map((p) => `[Image attached: ${p}]`)].join('\n'), images: paths };
+  // A message John sent to some agents only says so, since it may carry no @Name.
+  const from = who === 'John' && to.length < names().length ? `John (to ${to.join(' and ')} only)` : who;
+  const forAgents = { text: [`${from}: ${text}`, ...paths.map((p) => `[Image attached: ${p}]`)].join('\n'), images: paths };
   for (const k of to) (s.inbox[k] ??= []).push(forAgents);
   save();
   appendFileSync(file(s.id, 'md'), `\n**${who}** (${msg.at}):\n\n${text}\n${images.map((n) => `\n![${n}](../attachments/${n})\n`).join('')}`);
@@ -244,10 +246,11 @@ async function agentLoop(me) {
   if (!busy()) { stopRequested = false; setStatus('Waiting for you'); }
 }
 
-function say(text, images) {
+// to: the agents picked from the Send menu; without it, the agents @named in the text, or everyone.
+function say(text, images, to) {
   turnsLeft = MAX_TURNS;
   setStatus('');
-  const named = mentioned(text);
+  const named = to?.length ? to : mentioned(text);
   s.audience = named.length ? named : names();
   post('John', text, images, s.audience);
 }
@@ -340,7 +343,13 @@ form#f{position:relative;padding:12px 20px;border-top:1px solid var(--line);max-
 form#f .ib{position:absolute;bottom:22px;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;transition:background .15s,transform .15s}
 form#f .ib svg{width:22px;height:22px;fill:currentColor}form#f .ib:hover{transform:scale(1.08)}
 #attach{left:32px;color:var(--mute)}#attach:hover{background:var(--line);color:var(--fg)}#attach:focus-within{outline:2px solid var(--john);outline-offset:2px}
-#send{right:32px;background:var(--john);color:#fff}#send:hover{background:#1f57c0}
+/* Send now, plus an arrow that opens the menu of who to send to. */
+#sendbox{position:absolute;right:32px;bottom:22px;display:flex}
+#send,#more{height:40px;min-height:0;background:var(--john);color:#fff;display:flex;align-items:center;transition:background .15s}
+#send{padding:0 12px 0 14px;gap:6px;border-radius:20px 0 0 20px}#send svg,#more svg{width:20px;height:20px;fill:currentColor}
+#more{width:36px;padding:0;justify-content:center;border-radius:0 20px 20px 0;border-left:1px solid #ffffff55}#send:hover,#more:hover,#more[aria-expanded=true]{background:#1f57c0}
+#menu{position:absolute;right:0;bottom:48px;min-width:190px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0006;padding:4px;display:flex;flex-direction:column;z-index:4}
+#menu[hidden]{display:none}#menu button{background:transparent;color:var(--fg);text-align:left;min-height:38px;padding:0 12px;border-radius:6px;border-left:3px solid var(--mc,transparent)}#menu button:hover,#menu button:focus-visible{background:var(--line)}
 button{font:inherit;padding:0 18px;border-radius:8px;border:0;cursor:pointer;background:var(--john);color:#fff;min-height:44px}
 button.plain{background:transparent;color:var(--fg);border:1px solid var(--line)}aside>button{margin:12px 12px 0}
 button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--john);outline-offset:2px}
@@ -368,7 +377,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 <form id="f"><label for="t" style="position:absolute;left:-9999px">Message</label>
 <textarea id="t" placeholder="Say something to everyone, or start with @Name for just one. Enter sends, Shift+Enter for a new line. Paste or attach images." autofocus></textarea>
 <label class="ib" id="attach" title="Attach images"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg><input id="file" type="file" aria-label="Attach images" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="position:absolute;opacity:0;width:1px"></label>
-<span id="to" aria-live="polite"></span><button class="ib" id="send" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></form>
+<span id="to" aria-live="polite"></span><div id="sendbox"><button id="send" title="Send to the agents you @named, or to everyone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>Send now</button><button type="button" id="more" aria-haspopup="menu" aria-expanded="false" aria-label="Choose who to send to"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button><div id="menu" role="menu" hidden></div></div></form>
 </div>
 <aside id="right" aria-label="Agents"><h2>Agents</h2><ul id="agents"></ul><button type="button" id="add-open">Add agent</button><div id="lists"></div></aside>
 <dialog id="dlg" aria-labelledby="dlg-title"><form id="dlg-form"><h2 id="dlg-title"></h2><div class="row"><label>Name<input id="d-name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*" title="A letter, then letters, digits, _ or -"></label><label>Kind<select id="d-kind"></select></label></div>
@@ -464,7 +473,16 @@ async function upload(files){for(const file of files){if(!/^image\\/(png|jpeg|gi
 const r=await fetch('/upload',{method:'POST',headers:{'Content-Type':file.type},body:file});if(r.ok)images.push((await r.json()).name)}showPending()}
 $('file').onchange=e=>{upload(e.target.files);e.target.value=''};
 t.onpaste=e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();upload(files)}};
-$('f').onsubmit=e=>{e.preventDefault();const v=t.value.trim();if(v||images.length){send('/say',{text:v,images});t.value='';$('to').textContent='';images=[];showPending()}};
+function sendTo(to){const v=t.value.trim();if(v||images.length){send('/say',{text:v,images,...(to?{to}:{})});t.value='';$('to').textContent='';images=[];showPending()}t.focus()}
+$('f').onsubmit=e=>{e.preventDefault();sendTo()};
+// The Send menu: everyone, or one agent; it overrides any @Name in the text.
+const menu=$('menu'),showMenu=on=>{menu.hidden=!on;$('more').setAttribute('aria-expanded',on)};
+$('more').onclick=()=>{if(!menu.hidden)return showMenu(false);
+const item=(label,to,c)=>{const b=el('button',{type:'button',textContent:label,onclick:()=>{showMenu(false);sendTo(to)}});b.setAttribute('role','menuitem');if(c)b.style.setProperty('--mc',c);return b};
+menu.replaceChildren(item('Send to all',agents.map(a=>a.name)),...agents.map(a=>item('Send to '+a.name,[a.name],a.color)));showMenu(true);menu.firstChild.focus()};
+menu.onkeydown=e=>{const items=[...menu.children],i=items.indexOf(document.activeElement);
+if(e.key==='Escape'){showMenu(false);$('more').focus()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()}};
+document.addEventListener('click',e=>{if(!e.target.closest('#sendbox'))showMenu(false)});
 t.oninput=()=>{const n=named(t.value);$('to').textContent=n.length?'To '+n.join(' and ')+' only':''};
 t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}};
 $('stop').onclick=()=>send('/stop');$('new').onclick=()=>send('/open',{id:'new'});
@@ -517,7 +535,8 @@ createServer((req, res) => {
       if (req.url === '/say') {
         const text = String(data.text || '').trim();
         const images = (Array.isArray(data.images) ? data.images : []).filter((n) => IMAGE_NAME.test(n) && existsSync(ATT + n));
-        if (text || images.length) say(text, images);
+        const to = Array.isArray(data.to) ? names().filter((n) => data.to.includes(n)) : null;
+        if (text || images.length) say(text, images, to);
       }
       else if (req.url === '/open') switchTo(String(data.id || ''));
       else if (req.url === '/stop' && busy()) { stopRequested = true; setStatus('Stopping after the current turns'); }

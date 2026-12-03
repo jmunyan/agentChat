@@ -190,7 +190,7 @@ const ti=document.createElement('time');ti.textContent=m.at;const p=document.cre
 const atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<60;log.append(d);if(atEnd)log.scrollTop=log.scrollHeight}
 function list(chats){$('chats').replaceChildren(...chats.map(c=>{const li=document.createElement('li'),b=document.createElement('button');
 b.type='button';b.textContent=c.title;const sm=document.createElement('small');sm.textContent=c.created;b.append(sm);
-if(c.id===current){b.setAttribute('aria-current','true');$('title').textContent=c.title}b.onclick=()=>send('/open',{id:c.id});li.append(b);return li}))}
+if(c.id===current){b.setAttribute('aria-current','true');$('title').textContent=c.created}b.onclick=()=>send('/open',{id:c.id});li.append(b);return li}))}
 new EventSource('/events').onmessage=e=>{const v=JSON.parse(e.data);if(v.current)current=v.current;if(v.reset){log.textContent='';$('title').textContent='TIM: Claude and Codex'}
 if(v.branch)$('branch').textContent=v.branch;if(v.chats)list(v.chats);if(v.msg)add(v.msg);if(v.thinking)for(const k in v.thinking)document.querySelector('.t.'+k).classList.toggle('on',v.thinking[k]);if(v.status)$('status').textContent=v.status};
 $('f').onsubmit=e=>{e.preventDefault();const v=t.value.trim();if(v){send('/say',{text:v});t.value=''}};

@@ -1,0 +1,8 @@
+{
+  "name": "agent-chat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude and Codex take turns on TIM in a local web chat",
+  "type": "module",
+  "bin": { "achat": "agent-chat.mjs" }
+}

@@ -268,8 +268,13 @@ header h1{font-size:16px;margin:0;flex:1;min-width:8em;overflow:hidden;text-over
 .m{--c:var(--mute);background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:10px 14px}
 .m b{color:var(--c)}.m time{color:var(--mute);font-size:12px;margin-left:8px}.m div{white-space:pre-wrap;margin-top:4px}
 .m.John{--c:var(--john)}.m.System{--c:var(--sys)}
-form#f{display:flex;gap:8px;padding:12px 20px;border-top:1px solid var(--line);max-width:900px;width:100%;margin:0 auto}
-textarea{flex:1;resize:vertical;min-height:48px;max-height:40vh;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg)}
+form#f{position:relative;padding:12px 20px;border-top:1px solid var(--line);max-width:900px;width:100%;margin:0 auto}
+textarea{display:block;width:100%;resize:vertical;min-height:100px;max-height:40vh;font:inherit;padding:10px 10px 56px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg)}
+/* Attach and Send sit inside the text box's bottom corners, clear of the resize grip. */
+form#f .ib{position:absolute;bottom:22px;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;cursor:pointer;transition:background .15s,transform .15s}
+form#f .ib svg{width:22px;height:22px;fill:currentColor}form#f .ib:hover{transform:scale(1.08)}
+#attach{left:32px;color:var(--mute)}#attach:hover{background:var(--line);color:var(--fg)}#attach:focus-within{outline:2px solid var(--john);outline-offset:2px}
+#send{right:32px;background:var(--john);color:#fff}#send:hover{background:#1f57c0}
 button{font:inherit;padding:0 18px;border-radius:8px;border:0;cursor:pointer;background:var(--john);color:#fff;min-height:44px}
 button.plain{background:transparent;color:var(--fg);border:1px solid var(--line)}aside>button{margin:12px 12px 0}
 button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--john);outline-offset:2px}
@@ -284,8 +289,6 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 #pending{display:flex;gap:8px;flex-wrap:wrap;padding:0 20px;max-width:900px;width:100%;margin:0 auto}
 #pending figure{margin:0;position:relative}#pending img{height:64px;border-radius:6px;border:1px solid var(--line);display:block}
 #pending button{position:absolute;top:-8px;right:-8px;min-height:0;width:24px;height:24px;padding:0;border-radius:12px;background:var(--fg);color:var(--bg)}
-label.plain{display:flex;align-items:center;padding:0 14px;border-radius:8px;border:1px solid var(--line);cursor:pointer;min-height:44px}
-label.plain:focus-within{outline:2px solid var(--john);outline-offset:2px}
 @media(max-width:1100px){aside#right{display:none}}@media(max-width:700px){aside{display:none}}
 </style></head><body>
 <aside aria-label="Chats"><button id="new" type="button">New chat</button><h2>Chats</h2><ul id="chats"></ul></aside>
@@ -295,8 +298,9 @@ label.plain:focus-within{outline:2px solid var(--john);outline-offset:2px}
 <div id="thinking" role="status"></div>
 <div id="pending" aria-label="Images to send"></div>
 <form id="f"><label for="t" style="position:absolute;left:-9999px">Message</label>
-<label class="plain">Attach<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="position:absolute;opacity:0;width:1px"></label>
-<textarea id="t" placeholder="Say something to everyone, or start with @Name for just one. Enter sends, Shift+Enter for a new line. Paste or attach images." autofocus></textarea><button>Send</button></form>
+<textarea id="t" placeholder="Say something to everyone, or start with @Name for just one. Enter sends, Shift+Enter for a new line. Paste or attach images." autofocus></textarea>
+<label class="ib" id="attach" title="Attach images"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg><input id="file" type="file" aria-label="Attach images" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="position:absolute;opacity:0;width:1px"></label>
+<button class="ib" id="send" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></form>
 </div>
 <aside id="right" aria-label="Agents"><h2>Agents</h2><ul id="agents"></ul><p id="agent-error" role="alert"></p>
 <form id="add"><b>Add an agent</b><label>Name<input id="add-name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*"></label>

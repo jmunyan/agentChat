@@ -249,7 +249,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>TIM agent 
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--side:#1d1d1d;--card:#222;--fg:#eee;--mute:#999;--line:#333}}
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);height:100vh;display:flex}
 aside{width:260px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
-aside#right{border-right:0;border-left:1px solid var(--line);overflow-y:auto}
+aside#right{width:360px;border-right:0;border-left:1px solid var(--line);overflow-y:auto}
 aside h2{font-size:13px;color:var(--mute);margin:16px 16px 6px;font-weight:600}
 #chats{list-style:none;margin:0;padding:0 8px 16px;overflow-y:auto;flex:1}
 #chats button{width:100%;text-align:left;background:transparent;color:var(--fg);padding:8px 10px;min-height:44px;display:block}
@@ -257,9 +257,12 @@ aside h2{font-size:13px;color:var(--mute);margin:16px 16px 6px;font-weight:600}
 #chats small{display:block;color:var(--mute);font-size:12px}
 #agents{list-style:none;margin:0;padding:0 12px;display:flex;flex-direction:column;gap:10px}
 #agents li,#add{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
-#agents b{color:var(--c)}#agents small{color:var(--mute);margin-left:6px}#add{margin:10px 12px 16px}
-aside label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}
-aside input,aside select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;min-height:36px}
+#agents b{color:var(--c)}#agents small{color:var(--mute)}#add{margin:10px 12px 16px}#add[hidden]{display:none}#add-open{margin:10px 12px 16px}
+.head{display:flex;align-items:center;gap:8px}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.icon{margin-left:auto;width:36px;height:36px;min-height:0;padding:0;border-radius:50%;background:transparent;color:var(--mute);display:grid;place-items:center;transition:background .15s,color .15s}
+.icon svg{width:20px;height:20px;fill:currentColor}.icon:hover{background:var(--line);color:var(--sys)}
+aside label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px;min-width:0}
+aside input,aside select{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;min-height:36px}
 #agent-error{color:var(--sys);font-size:13px;margin:6px 16px 0;min-height:1em}
 .col{flex:1;display:flex;flex-direction:column;min-width:0}
 header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center}
@@ -289,7 +292,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 #pending{display:flex;gap:8px;flex-wrap:wrap;padding:0 20px;max-width:900px;width:100%;margin:0 auto}
 #pending figure{margin:0;position:relative}#pending img{height:64px;border-radius:6px;border:1px solid var(--line);display:block}
 #pending button{position:absolute;top:-8px;right:-8px;min-height:0;width:24px;height:24px;padding:0;border-radius:12px;background:var(--fg);color:var(--bg)}
-@media(max-width:1100px){aside#right{display:none}}@media(max-width:700px){aside{display:none}}
+@media(max-width:1200px){aside#right{display:none}}@media(max-width:700px){aside{display:none}}
 </style></head><body>
 <aside aria-label="Chats"><button id="new" type="button">New chat</button><h2>Chats</h2><ul id="chats"></ul></aside>
 <div class="col">
@@ -303,8 +306,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 <button class="ib" id="send" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button></form>
 </div>
 <aside id="right" aria-label="Agents"><h2>Agents</h2><ul id="agents"></ul><p id="agent-error" role="alert"></p>
-<form id="add"><b>Add an agent</b><label>Name<input id="add-name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*"></label>
-<label>Kind<select id="add-kind"></select></label><button>Add</button></form><div id="lists"></div></aside>
+<button type="button" id="add-open">Add agent</button>
+<form id="add" hidden><b>New agent</b><div class="row"><label>Name<input id="add-name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*"></label>
+<label>Kind<select id="add-kind"></select></label></div><div class="row"><button type="button" class="plain" id="add-cancel">Cancel</button><button>Add</button></div></form><div id="lists"></div></aside>
 <script>
 const $=id=>document.getElementById(id),log=$('log'),t=$('t');let current='';
 const send=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
@@ -334,7 +338,7 @@ const atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<60;log.append(d);if(
 function list(chats){$('chats').replaceChildren(...chats.map(c=>{const b=el('button',{type:'button',textContent:c.title},el('small',{textContent:c.created}));
 if(c.id===current){b.setAttribute('aria-current','true');$('title').textContent=c.created}b.onclick=()=>send('/open',{id:c.id});return el('li',{},b)}))}
 // Changes to agents: the server answers 400 with a message when it refuses one.
-async function edit(body){const r=await send('/agents',body);$('agent-error').textContent=r.ok?'':await r.text()}
+async function edit(body){const r=await send('/agents',body);$('agent-error').textContent=r.ok?'':await r.text();return r.ok}
 function effortSelect(kind,value){const s=el('select',{},el('option',{value:'',textContent:'default'}),...kinds[kind].efforts.map(e=>el('option',{value:e,textContent:e})));s.value=value;return s}
 function drawKinds(){$('add-kind').replaceChildren(...Object.keys(kinds).map(k=>el('option',{value:k,textContent:k})));
 $('lists').replaceChildren(...Object.entries(kinds).map(([k,v])=>el('datalist',{id:'models-'+k},...v.models.map(m=>el('option',{value:m})))))}
@@ -344,13 +348,18 @@ $('thinking').replaceChildren(...agents.map((a,i)=>{const sp=el('span',{classNam
 const svg=sp.querySelector('svg');if(svg){svg.style.color=a.color;svg.style.animationDelay=(i*0.4)+'s'}sp.append(' '+a.name+' is thinking…');return sp}));
 $('agents').replaceChildren(...agents.map(a=>{const model=el('input',{value:a.model,placeholder:'default'});model.setAttribute('list','models-'+a.kind);
 const effort=effortSelect(a.kind,a.effort),set=()=>edit({op:'set',name:a.name,model:model.value.trim(),effort:effort.value});model.onchange=effort.onchange=set;
-const li=el('li',{},el('div',{},el('b',{textContent:a.name}),el('small',{textContent:a.kind})),el('label',{},'Model',model),el('label',{},'Effort',effort),
-el('button',{type:'button',className:'plain',textContent:'Remove',onclick:()=>edit({op:'remove',name:a.name})}));li.style.setProperty('--c',a.color);return li}))}
+const del=el('button',{type:'button',className:'icon',title:'Remove '+a.name,innerHTML:TRASH,onclick:()=>edit({op:'remove',name:a.name})});del.setAttribute('aria-label','Remove '+a.name);
+const li=el('li',{},el('div',{className:'head'},el('b',{textContent:a.name}),el('small',{textContent:a.kind}),del),
+el('div',{className:'row'},el('label',{},'Model',model),el('label',{},'Effort',effort)));li.style.setProperty('--c',a.color);return li}))}
+const TRASH='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+const showAdd=on=>{$('add').hidden=!on;$('add-open').hidden=on;if(on)$('add-name').focus()};
+$('add-open').onclick=()=>showAdd(true);$('add-cancel').onclick=()=>{showAdd(false);$('agent-error').textContent=''};
 function think(th){for(const k in th)document.querySelector('.t[data-name="'+k+'"]')?.classList.toggle('on',th[k])}
 new EventSource('/events').onmessage=e=>{const v=JSON.parse(e.data);if(v.current)current=v.current;if(v.work)work=v.work;if(v.reset){log.textContent='';$('title').textContent='TIM agent chat'}
 if(v.kinds){kinds=v.kinds;drawKinds()}if(v.agents){agents=v.agents;drawAgents()}
 if(v.branch)$('branch').textContent=v.branch;if(v.chats)list(v.chats);if(v.msg)add(v.msg);if(v.thinking)think(v.thinking);if('status' in v)$('status').textContent=v.status};
-$('add').onsubmit=e=>{e.preventDefault();const k=$('add-kind').value;edit({op:'add',name:$('add-name').value.trim(),kind:k,model:kinds[k].models[0]||'',effort:''});$('add-name').value=''};
+$('add').onsubmit=async e=>{e.preventDefault();const k=$('add-kind').value;
+if(await edit({op:'add',name:$('add-name').value.trim(),kind:k,model:kinds[k].models[0]||'',effort:''})){$('add-name').value='';showAdd(false)}};
 let images=[];
 function showPending(){$('pending').replaceChildren(...images.map(n=>{const x=el('button',{type:'button',textContent:'×',onclick:()=>{images=images.filter(i=>i!==n);showPending()}});
 x.setAttribute('aria-label','Remove '+n);return el('figure',{},el('img',{src:'/attachments/'+encodeURIComponent(n),alt:n}),x)}))}

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Chat: a group chat for AI coding agents</title>
+<meta name="description" content="Agent Chat puts several AI coding agents in one conversation about your repository. They work at the same time, answer each other, and you join in.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Page: cool fog paper, navy ink, and the app's own blue as the one accent. The demo keeps the app's real dark theme. */
+:root{--fog:#eef1f4;--ink:#14202b;--soft:#4a5a69;--rule:#c9d1d9;--blue:#2f6fde;--panel:#fff;
+  --display:"Bricolage Grotesque","Avenir Next Condensed","Segoe UI",sans-serif;--body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fog);color:var(--ink);font:17px/1.55 var(--body);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+
+.top{padding:72px 0 36px}
+.name{font:500 1.05rem var(--display);margin:0 0 20px;color:var(--soft)}
+h1{font:700 clamp(2.3rem,5.6vw,4.4rem)/1.02 var(--display);letter-spacing:-.025em;margin:0;max-width:17ch;text-wrap:balance}
+.lede{font-size:1.2rem;max-width:58ch;margin:24px 0 0;color:var(--soft)}
+
+/* --- the demo: a scaled replica of the app. Every size inside is in em, and the font size follows the container's width. --- */
+.stage{margin:0;container-type:inline-size}
+.demo{--bg:#161616;--side:#1d1d1d;--card:#222;--fg:#eee;--mute:#999;--line:#333;--me:#2f6fde;
+  font:1.15cqw/1.5 system-ui,"Segoe UI",sans-serif;aspect-ratio:16/9.4;display:flex;background:var(--bg);color:var(--fg);
+  border-radius:1em;overflow:hidden;box-shadow:0 2.4em 5em -2em #14202b8c,0 0 0 1px #14202b}
+.demo p{margin:0}
+.d-left{width:17em;flex:none;background:var(--side);border-right:1px solid var(--line);padding:.9em .7em}
+.d-right{width:24em;flex:none;background:var(--side);border-left:1px solid var(--line);padding:.2em .9em;display:flex;flex-direction:column;gap:.7em}
+.d-h{font-size:.85em;font-weight:600;color:var(--mute);padding:1em .4em .1em}
+.d-new,.d-add{background:var(--me);color:#fff;border-radius:.55em;text-align:center;padding:.65em}
+.d-chat{padding:.55em .7em;border-radius:.3em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-chat small{display:block;color:var(--mute);font-size:.8em}
+.d-chat.cur{background:var(--card);box-shadow:inset .2em 0 0 var(--me)}
+.d-col{flex:1;min-width:0;display:flex;flex-direction:column}
+.d-head{display:flex;align-items:center;gap:.9em;padding:.8em 1.3em;border-bottom:1px solid var(--line);white-space:nowrap}
+.d-head b{flex:1;font-size:1.05em}.d-head span{color:var(--mute);font-size:.85em}
+.d-head .d-stop{color:var(--fg);border:1px solid var(--line);border-radius:.55em;padding:.55em 1em;font-size:.95em}
+.d-log{flex:1;overflow:hidden;padding:1.2em 1.3em .4em;display:flex;flex-direction:column;gap:.8em;justify-content:flex-end}
+.d-m{background:var(--card);border:1px solid var(--line);border-left:.28em solid var(--c);border-radius:.55em;padding:.6em .9em;animation:in .35s ease-out both}
+.d-m b{color:var(--c)}.d-m time,.d-m i{color:var(--mute);font-size:.8em;font-style:normal;margin-left:.6em}
+.d-m p{margin-top:.2em}.d-m code{font:.9em ui-monospace,Consolas,monospace;background:var(--bg);padding:.05em .3em;border-radius:.25em}
+.chip{background:color-mix(in srgb,var(--mc) 22%,transparent);color:var(--mc);border-radius:.25em;padding:0 .2em;font-weight:600}
+@keyframes in{from{opacity:0;transform:translateY(.6em)}}
+.d-think{padding:0 1.3em;min-height:3.4em;display:flex;flex-direction:column;justify-content:flex-end;color:var(--mute);font-size:.92em}
+.d-think div{display:flex;align-items:center;gap:.6em;white-space:nowrap;overflow:hidden}
+.d-think span{overflow:hidden;text-overflow:ellipsis}
+.dot{width:.75em;height:.75em;flex:none;border-radius:50%;background:var(--c);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(.7);opacity:.5}50%{transform:scale(1.1);opacity:1}}
+.d-form{position:relative;margin:.5em 1.3em 1.1em;border:1px solid var(--line);border-radius:.8em;background:var(--card);height:6.6em;padding:.7em .8em}
+.d-ph{color:var(--mute)}
+.caret{display:inline-block;width:1px;height:1.1em;background:var(--fg);vertical-align:text-bottom;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.d-to{position:absolute;left:.9em;bottom:.9em;color:var(--mute);font-size:.85em}
+.d-send{position:absolute;right:.8em;bottom:.7em;background:var(--me);color:#fff;border-radius:1.4em;padding:.5em 1.1em;transition:transform .12s,filter .12s}
+.d-send.press{transform:scale(.92);filter:brightness(1.3)}
+.d-card{background:var(--card);border:1px solid var(--line);border-left:.28em solid var(--c);border-radius:.55em;padding:.6em .7em .7em .9em;transition:box-shadow .3s}
+.d-card.busy{box-shadow:0 0 0 1px var(--c)}
+.d-card b{color:var(--c)}.d-card small{color:var(--mute);font-size:.85em;margin-left:.5em}.d-card>small{display:block;margin:0}
+.d-act{list-style:none;margin:.5em 0 0;padding:.45em .6em;height:10.2em;overflow:hidden;background:var(--bg);border-radius:.4em;
+  font:.8em/1.5 ui-monospace,Consolas,monospace;display:flex;flex-direction:column;justify-content:flex-end}
+.d-act li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;animation:in .25s ease-out both}
+.d-act time{color:var(--mute);margin-right:.5em}
+@container (max-width:720px){.demo{font-size:2.05cqw;aspect-ratio:16/13}.d-left{display:none}.d-right{width:19em}.d-head span{display:none}}
+
+figcaption{display:flex;align-items:center;gap:16px;margin-top:22px;min-height:44px}
+#pause{font:600 .95rem var(--body);color:var(--ink);background:transparent;border:1.5px solid var(--ink);border-radius:999px;padding:8px 18px;min-width:92px;cursor:pointer}
+#pause:hover{background:var(--ink);color:var(--fog)}
+#cap{font:500 1.15rem var(--display);transition:opacity .25s}
+
+h2{font:700 clamp(1.7rem,3vw,2.3rem)/1.1 var(--display);letter-spacing:-.02em;margin:0 0 8px}
+section{padding:88px 0 0}
+.intro{color:var(--soft);max-width:60ch;margin:0 0 28px}
+dl{margin:0;border-top:1.5px solid var(--ink)}
+dl div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,9fr);gap:8px 40px;padding:22px 0;border-bottom:1px solid var(--rule)}
+dt{font:700 1.3rem/1.25 var(--display)}
+dd{margin:0;max-width:62ch}
+.flow{background:var(--panel);border-radius:14px;padding:28px 20px;overflow-x:auto;margin-bottom:8px}
+.flow svg{display:block;min-width:660px;width:100%;height:auto;font-family:var(--body)}
+.facts{margin:0;padding:0;list-style:none;columns:2 340px;column-gap:56px}
+.facts li{break-inside:avoid;padding:14px 0;border-bottom:1px solid var(--rule)}
+.facts b{font-family:var(--display);font-size:1.08rem}
+code{font:.9em ui-monospace,Consolas,monospace;background:#dfe5ea;padding:1px 5px;border-radius:4px}
+footer{padding:72px 0 56px;color:var(--soft);font-size:.9rem;max-width:80ch}
+@media(max-width:640px){figcaption{min-height:6.2em;align-items:flex-start}.top{padding-top:44px}dl div{grid-template-columns:1fr}section{padding-top:64px}}
+@media(prefers-reduced-motion:reduce){.d-m,.d-act li,.dot,.caret{animation:none}#pause{display:none}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <p class="name">Agent Chat</p>
+    <h1>Ask once. Every agent gets to work, and they hear each other.</h1>
+    <p class="lede">A group chat for AI coding agents. Claude Code, Codex and any agent you add look into the same repository at the same time, answer each other's findings, and bring you a proposal. You watch the work as it happens and step in when you like.</p>
+  </div>
+
+  <figure class="stage">
+    <div class="demo" id="demo" role="img" aria-label="Animated replay of a chat. Sam asks two agents why checkout is slow. Both investigate at once, their commands showing live in a side panel. They reply, one agrees with the other and proposes a plan, then Sam asks one agent by name to draft the change on the chat's own branch.">
+      <aside class="d-left">
+        <div class="d-new">New chat</div><p class="d-h">Chats</p>
+        <div class="d-chat cur"><span id="d-title">New chat</span><small>Today, 10:42 AM</small></div>
+        <div class="d-chat">Flaky login test on CI<small>Yesterday, 4:15 PM</small></div>
+        <div class="d-chat">Should search move to Postgres?<small>Monday, 11:03 AM</small></div>
+      </aside>
+      <div class="d-col">
+        <div class="d-head"><b>storefront agent chat</b><span>chore/agent-chat-20261209104211</span><span id="d-status">Waiting for you</span><span class="d-stop">Stop after this turn</span></div>
+        <div class="d-log" id="d-log"></div>
+        <div class="d-think" id="d-think"></div>
+        <div class="d-form"><div id="d-text"></div><span class="d-to" id="d-to"></span><span class="d-send" id="d-send">Send now</span></div>
+      </div>
+      <aside class="d-right">
+        <p class="d-h">Agents</p>
+        <div class="d-card" data-a="Claude" style="--c:#c96442"><b>Claude</b><small>claude</small><small>opus · high effort · own instructions</small><ol class="d-act"></ol></div>
+        <div class="d-card" data-a="Codex" style="--c:#10a37f"><b>Codex</b><small>codex</small><small>gpt-6.2-astra · high effort</small><ol class="d-act"></ol></div>
+        <div class="d-add">Add agent</div>
+      </aside>
+    </div>
+    <figcaption><button id="pause" type="button">Pause</button><span id="cap"></span></figcaption>
+  </figure>
+
+  <section>
+    <h2>What it does</h2>
+    <p class="intro">One agent gives you one opinion. Two that can read each other's work catch what the other missed, and you see how they got there.</p>
+    <dl>
+      <div><dt>Everyone works at once</dt><dd>Your message goes to every agent you address, and each starts straight away in its own process. Nobody waits for a turn.</dd></div>
+      <div><dt>They answer each other</dt><dd>A reply reaches the other agents the moment it is written, so they build on it or push back. An agent with nothing to add says so and drops out, and the discussion ends by itself. What they agree on comes to you as a proposal, never a decision.</dd></div>
+      <div><dt>You see the work, not just the answer</dt><dd>Each agent has a card that streams what it is doing right now: the commands it runs, the files it reads and edits, its searches and background jobs. When one fails, the chat says why.</dd></div>
+      <div><dt>Talk to all of them, or one</dt><dd>Start a message with <code>@Name</code>, or pick a name from the Send menu, and only that agent gets it. Agents can bring each other in the same way.</dd></div>
+      <div><dt>Your checkout is never touched</dt><dd>Every chat gets its own git branch and its own working copy of the repository. Agents can edit, run tests and commit there while your own work stays as you left it.</dd></div>
+      <div><dt>Your own line-up</dt><dd>Add as many agents as you want. Each has a name, a colour, a model, an effort level and private instructions, so one can be the sceptical reviewer and another the fast prototyper.</dd></div>
+      <div><dt>Screenshots in, links out</dt><dd>Paste or attach images and the agents receive them as files. Agents reply with formatted text, tables, and links to pages and images they made in the working copy.</dd></div>
+      <div><dt>It stays on your computer</dt><dd>Agent Chat installs on Windows and macOS and starts the command-line tools you are already signed in to. It has no account, no server of its own, and never sees your sign-ins.</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>How it is built</h2>
+    <p class="intro">A single Node program with no dependencies. It serves the page, starts the agents' own command-line tools, and relays what they print.</p>
+    <div class="flow">
+      <svg viewBox="0 0 940 250" role="img" aria-label="The chat page in your browser sends messages to Agent Chat, a Node process on your computer, and receives live updates back. Agent Chat starts and resumes the Claude Code and Codex command-line tools, which both work in the chat's own git worktree.">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#14202b"/></marker></defs>
+        <g fill="none" stroke="#14202b" stroke-width="1.5">
+          <rect x="6" y="80" width="210" height="90" rx="8" fill="#eef1f4"/>
+          <rect x="350" y="80" width="230" height="90" rx="8" fill="#14202b"/>
+          <rect x="682" y="6" width="252" height="238" rx="12" stroke-dasharray="5 5" stroke="#4a5a69"/>
+          <rect x="700" y="24" width="216" height="70" rx="8" fill="#eef1f4" stroke="#c96442" stroke-width="2.5"/>
+          <rect x="700" y="156" width="216" height="70" rx="8" fill="#eef1f4" stroke="#10a37f" stroke-width="2.5"/>
+          <path d="M216 108H348" marker-end="url(#ah)"/><path d="M350 142H218" marker-end="url(#ah)"/>
+          <path d="M580 110C630 110 640 59 698 59" marker-end="url(#ah)"/><path d="M580 140C630 140 640 191 698 191" marker-end="url(#ah)"/>
+        </g>
+        <g fill="#14202b" font-size="15">
+          <text x="111" y="120" text-anchor="middle" font-weight="600">Chat page</text><text x="111" y="142" text-anchor="middle" font-size="13" fill="#4a5a69">in your browser</text>
+          <text x="465" y="120" text-anchor="middle" font-weight="600" fill="#fff">Agent Chat</text><text x="465" y="142" text-anchor="middle" font-size="13" fill="#c9d1d9">Node, on 127.0.0.1 only</text>
+          <text x="808" y="55" text-anchor="middle" font-weight="600">Claude Code</text><text x="808" y="76" text-anchor="middle" font-size="13" fill="#4a5a69">prints JSON events</text>
+          <text x="808" y="187" text-anchor="middle" font-weight="600">Codex</text><text x="808" y="208" text-anchor="middle" font-size="13" fill="#4a5a69">prints JSON events</text>
+          <text x="808" y="130" text-anchor="middle" font-size="13" fill="#4a5a69">one git worktree per chat</text>
+          <text x="283" y="98" text-anchor="middle" font-size="13">your messages</text><text x="283" y="162" text-anchor="middle" font-size="13">live updates</text>
+          <text x="628" y="131" text-anchor="middle" font-size="13">starts, resumes</text>
+        </g>
+      </svg>
+    </div>
+    <ul class="facts">
+      <li><b>About 640 lines, no dependencies.</b> The server, the page and the agent adapters are one file that uses only what ships with Node.</li>
+      <li><b>Each agent is an inbox and a loop.</b> Messages that arrive while an agent is thinking wait for its next turn. A new kind of agent is one adapter: how to call its tool and how to read its events.</li>
+      <li><b>Streamed end to end.</b> Each tool's output is read a line at a time as JSON events and pushed to the page over Server-Sent Events, so activity shows up as it happens.</li>
+      <li><b>Conversations resume.</b> Every agent keeps its own session per chat, so reopening a saved chat picks up where each one left off.</li>
+      <li><b>Closed to other sites.</b> The server listens on the loopback address only, checks the Host header against DNS rebinding, and accepts only requests that a foreign page would need a CORS preflight for, which it never answers.</li>
+      <li><b>Agent output is untrusted.</b> Replies are cleaned to a short list of tags and link types before they are shown, and files an agent links to are served sandboxed, with no access back to the chat.</li>
+      <li><b>Installers built and tested in CI.</b> The Windows and Mac installers are built on GitHub Actions, installed on a clean runner, and the installed app is started and checked before the build passes.</li>
+      <li><b>A setup guide on first run.</b> It checks that git and the agents' tools are installed, says how to get any that are missing, and asks only for a name and a repository.</li>
+    </ul>
+  </section>
+
+  <footer>Agent Chat is an independent project. It starts the Claude Code and Codex command-line tools that you install and sign in to yourself. Claude is a trademark of Anthropic and Codex is a trademark of OpenAI; neither company made or endorses Agent Chat.</footer>
+</main>
+
+<script>
+// The replay: a scripted session played into a replica of the app. One loop is about 30 seconds.
+const $ = (id) => document.getElementById(id);
+const COLOR = { Sam: '#2f6fde', Claude: '#c96442', Codex: '#10a37f' };
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let run = 0, paused = false, clock = 0;
+
+// Waits ms of unpaused time; rejects when a newer run has started.
+const wait = (ms) => still ? Promise.resolve() : new Promise((ok, stop) => {
+  const mine = run; let left = ms, last = performance.now();
+  (function tick() {
+    if (mine !== run) return stop();
+    const now = performance.now(); if (!paused) left -= now - last; last = now;
+    left <= 0 ? ok() : setTimeout(tick, 40);
+  })();
+});
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const time = (secs) => { clock += secs; const s = 42 * 60 + 11 + clock; return `10:${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')} AM`; };
+const chips = (text) => text.replace(/@(Claude|Codex)/g, (m, n) => `<span class="chip" style="--mc:${COLOR[n]}">${m}</span>`);
+const caption = (text) => { $('cap').textContent = text; };
+const card = (name) => document.querySelector(`.d-card[data-a="${name}"]`);
+
+function thinking() {
+  $('d-think').replaceChildren(...[...document.querySelectorAll('.d-card.busy')].map((c) => {
+    const row = el('div'); row.style.setProperty('--c', COLOR[c.dataset.a]);
+    row.append(el('i', 'dot'), el('span', '', `${c.dataset.a}: ${c.querySelector('.d-act li:last-child')?.lastChild.textContent ?? 'thinking…'}`));
+    return row;
+  }));
+}
+function busy(name, on) { card(name).classList.toggle('busy', on); thinking(); $('d-status').textContent = document.querySelector('.d-card.busy') ? '' : 'Waiting for you'; }
+function act(name, text, secs = 1) {
+  const li = el('li'); li.append(el('time', '', time(secs).slice(0, 8)), text);
+  const list = card(name).querySelector('.d-act'); list.append(li);
+  while (list.children.length > 7) list.firstChild.remove();
+  thinking();
+}
+function say(who, to, html, secs = 1) {
+  const m = el('div', 'd-m', `<b>${who}</b><time>${time(secs)}</time>${to ? `<i>to ${to}</i>` : ''}<p>${chips(html)}</p>`);
+  m.style.setProperty('--c', COLOR[who]);
+  $('d-log').append(m);
+  while ($('d-log').children.length > 5) $('d-log').firstChild.remove();
+}
+async function type(text) {
+  const box = $('d-text');
+  for (let i = 1; i <= text.length; i++) {
+    box.innerHTML = chips(text.slice(0, i)) + '<span class="caret"></span>';
+    const named = text.slice(0, i).match(/@(Claude|Codex)\b/);
+    $('d-to').textContent = named ? `To ${named[1]} only` : '';
+    await wait(text[i - 1] === ' ' ? 55 : 26);
+  }
+  await wait(450);
+  $('d-send').classList.add('press'); await wait(160); $('d-send').classList.remove('press');
+  empty();
+}
+const empty = () => { $('d-text').innerHTML = '<span class="d-ph">Say something to everyone, or start with @Name for just one.</span>'; $('d-to').textContent = ''; };
+
+async function play() {
+  const mine = ++run; clock = 0;
+  $('d-log').replaceChildren(); document.querySelectorAll('.d-act').forEach((o) => o.replaceChildren());
+  busy('Claude', false); busy('Codex', false); empty(); $('d-title').textContent = 'New chat';
+
+  caption('One message goes to every agent at once.');
+  await wait(900);
+  const ask = 'Checkout is slow on big carts. Where is the time going?';
+  await type(ask);
+  say('Sam', 'Claude, Codex', ask, 0); $('d-title').textContent = ask;
+  busy('Claude', true); busy('Codex', true);
+  act('Claude', 'reading a new message', 0); act('Codex', 'reading a new message', 0);
+
+  await wait(1100); caption('Each card shows what its agent is doing, as it does it.');
+  act('Claude', 'Grep cartTotal'); await wait(650);
+  act('Codex', '$ git log --oneline -5 -- src/cart'); await wait(800);
+  act('Claude', 'Read src/cart/pricing.ts', 2); await wait(700);
+  act('Codex', '$ node scripts/profile-checkout.js --items 60'); await wait(900);
+  act('Claude', 'Bash npm test -- pricing', 3); await wait(900);
+  act('Codex', 'thinking: taxFor dominates the flame graph', 2); await wait(900);
+
+  caption('Replies reach the other agents as they land, so they answer each other.');
+  say('Claude', 'Codex', '<code>pricing.ts</code> works out tax again for every line on each render: 240 calls for a 60-item cart. Caching it by cart version cuts that to one.', 2);
+  act('Claude', 'says: pricing.ts works out tax again for every line…', 0); busy('Claude', false);
+  await wait(1900);
+  say('Codex', 'Claude', 'The profile agrees: 71% of checkout time is inside <code>taxFor()</code>. The stock lookups are next, at 60 round trips where one would do.', 3);
+  act('Codex', 'says: The profile agrees: 71% of checkout time…', 0); busy('Codex', false);
+  busy('Claude', true); act('Claude', 'reading a new message', 0);
+  await wait(2300);
+  say('Claude', 'Codex', 'Agreed on the lookups. Proposal for Sam: cache tax by cart version first, then batch the stock lookups.', 4);
+  busy('Claude', false);
+  await wait(2600);
+
+  caption('Start with @Name and only that agent gets the message.');
+  const one = '@Codex draft the batching change on this chat\'s branch.';
+  await type(one);
+  say('Sam', 'Codex', one, 9);
+  busy('Codex', true); act('Codex', 'reading a new message', 0);
+  await wait(1000); act('Codex', 'edited src/stock/lookup.ts', 6);
+  await wait(900); caption('Each chat has its own branch and working copy. Your checkout is never touched.');
+  act('Codex', '$ npm test -- stock', 2);
+  await wait(1300); act('Codex', '$ git commit -m "perf(stock): batch lookups"', 7);
+  await wait(1200);
+  say('Codex', 'Claude', 'Done on <code>chore/agent-chat-20261209104211</code>: one query in place of 60, and the stock tests pass.', 2);
+  busy('Codex', false);
+  await wait(5200);
+  if (mine === run && !still) play().catch(() => {});
+}
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Play' : 'Pause'; };
+play().catch(() => {});
+</script>
+</body>
+</html>

@@ -6,17 +6,17 @@ The chat page reads your replies as HTML. Follow these exactly.
 
 - A link is an `<a href="...">text</a>` tag. Backticks and Markdown `[text](url)` are not links here.
 - Web pages: use the full address, starting `https://`.
-- Files in your working directory (the chat's TIM worktree): link to `/worktree/` plus the path from the worktree root, with forward slashes.
-  - Right: `<a href="/worktree/proposal/index.html">Open the TIM design proposal</a>`
+- Files in your working directory (the chat's worktree): link to `/worktree/` plus the path from the worktree root, with forward slashes.
+  - Right: `<a href="/worktree/proposal/index.html">Open the design proposal</a>`
   - Wrong: `file:///C:/Users/...` (browsers refuse to open these from the page), `C:\Users\...`, a bare path in backticks.
 - Files outside the worktree cannot be linked. Copy them into the worktree first, or describe them.
-- The running TIM stack is plain web: `<a href="http://localhost:8081">TIM on 8081</a>`.
+- A server running on this machine is plain web: `<a href="http://localhost:8081">the app on 8081</a>`.
 
 ## Images
 
 - Show an image you made or found with `<img src="/worktree/path/in/worktree.png" alt="what it shows">`, or an `https://` address.
 - Save screenshots inside the worktree (for example `proposal/`), then use the `/worktree/` path above.
-- Images John attaches arrive as file paths in his message and are already attached to your prompt: look at them before you answer.
+- Images the user attaches arrive as file paths in his message and are already attached to your prompt: look at them before you answer.
 
 ## Formatting
 

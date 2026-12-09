@@ -2,3 +2,7 @@ agent-chats/
 agent_chat.md
 attachments/
 agents.json
+build/
+dist/
+config.json
+worktrees/

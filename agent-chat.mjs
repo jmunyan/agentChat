@@ -1,28 +1,35 @@
 #!/usr/bin/env node
-// AI agents (Claude, Codex, any you add) talk about TIM at the same time; you watch and join in from a local web page.
-// Usage: achat (or node agent-chat.mjs)   (opens http://127.0.0.1:4321; env PORT, MAX_TURNS)
-// Agents, their model, effort and own instructions live in agents.json beside this file, edited from the page's right sidebar,
+// AI agents (Claude, Codex, any you add) talk about one of your repositories at the same time; you watch and join in from a local web page.
+// Usage: achat (or node agent-chat.mjs)   (opens http://127.0.0.1:4321; env PORT, MAX_TURNS, NO_OPEN, AGENT_CHAT_DATA)
+// Runs on Windows and macOS. The first run opens a setup guide: it checks git, claude and codex are installed and asks your name and repository (config.json).
+// Everything saved lives in the data folder: beside this file, or where AGENT_CHAT_DATA points (the installers set a per-user folder).
+// Agents, their model, effort and own instructions live in agents.json there, edited from the page's right sidebar,
 // whose cards also show each agent's live activity (commands, tool calls, background jobs) in the open chat.
 // "@Name" in a message sends it only to the agents named; an agent's "@Name" reaches that agent too.
-// Every chat is saved in agent-chats/ beside this file: <id>.json (sessions, worktree, messages) and <id>.md (transcript).
+// Every chat is saved in agent-chats/: <id>.json (sessions, worktree, messages) and <id>.md (transcript); its worktree is in worktrees/.
 // Images you attach are saved in attachments/ as <local date>_<time>.<ext> and passed to the agents as files.
 // Messages may use simple HTML; the page keeps only safe tags and links. <name>.md beside this file holds extra notes for that agent.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, extname, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { homedir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
-const REPO = 'C:/Users/jmuny/softwareProjects/TIM';
-const DIR = new URL('./agent-chats/', import.meta.url);
+const WIN = process.platform === 'win32';
+const DATA = pathToFileURL(resolve(process.env.AGENT_CHAT_DATA || fileURLToPath(new URL('.', import.meta.url))) + sep);
+const DIR = new URL('./agent-chats/', DATA);
+const CONFIG = new URL('./config.json', DATA);
 const PORT = Number(process.env.PORT || 4321);
 const MAX_TURNS = Number(process.env.MAX_TURNS || 10);
-const ATT = fileURLToPath(new URL('./attachments/', import.meta.url));
+const ATT = fileURLToPath(new URL('./attachments/', DATA));
 const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 const IMAGE_NAME = /^[\w-]+\.(png|jpg|gif|webp)$/;
 mkdirSync(DIR, { recursive: true });
 mkdirSync(ATT, { recursive: true });
+// Who you are and which repository the agents work in: { user, repo }, written by the setup guide. Without it the page shows only the guide.
+let cfg = existsSync(CONFIG) ? JSON.parse(readFileSync(CONFIG, 'utf8')) : null;
 
 // --- agents ---
 // Drawn stand-ins in each brand's colour, not the official logo files.
@@ -61,11 +68,12 @@ const KINDS = {
   codex: {
     icon: BLOSSOM, efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], models: ['gpt-6.2-astra'],
     async ask(a, ss, prompt, images, io) {
-      // Model and effort go on every call: a resumed session may keep its old ones. Full access: no sandbox. shell: true on Windows, so quote paths.
+      // Model and effort go on every call: a resumed session may keep its old ones. Full access: no sandbox.
+      // On Windows codex is a .cmd, which needs a shell, so paths are quoted there.
       const opts = [...(a.model ? ['-m', a.model] : []), ...(a.effort ? ['-c', `model_reasoning_effort=${a.effort}`] : []),
-        '-c', 'sandbox_mode=danger-full-access', ...images.map((p) => `--image="${p}"`)];
+        '-c', 'sandbox_mode=danger-full-access', ...images.map((p) => (WIN ? `--image="${p}"` : `--image=${p}`))];
       const said = [];
-      await run('codex', ['exec', ...(ss.id ? ['resume', '--json', ...opts, ss.id] : ['--json', ...opts]), '-'], prompt, true, (e) => {
+      await run('codex', ['exec', ...(ss.id ? ['resume', '--json', ...opts, ss.id] : ['--json', ...opts]), '-'], prompt, WIN, (e) => {
         if (e.type === 'thread.started') { ss.id ??= e.thread_id; ss.started = true; }
         // Codex reports failures (a usage limit, say) as events, not on stderr; the System message quotes them.
         if (e.type === 'error' || e.type === 'turn.failed') io.error(e.message ?? e.error?.message ?? JSON.stringify(e));
@@ -86,7 +94,7 @@ const KINDS = {
 };
 const KIND_META = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, { icon: v.icon, efforts: v.efforts, models: v.models }]));
 
-const AGENTS_FILE = new URL('./agents.json', import.meta.url);
+const AGENTS_FILE = new URL('./agents.json', DATA);
 const PALETTE = ['#c96442', '#10a37f', '#7c5cff', '#d4a017', '#2a9df4', '#e05297', '#5aa469'];
 let agents = existsSync(AGENTS_FILE) ? JSON.parse(readFileSync(AGENTS_FILE, 'utf8')) : [
   { name: 'Claude', kind: 'claude', model: '', effort: '', color: PALETTE[0] },
@@ -96,12 +104,12 @@ const names = () => agents.map((a) => a.name);
 const mentioned = (text) => names().filter((n) => new RegExp(`@${n}(?![\\w-])`, 'i').test(text));
 
 // Bump RULES_VERSION when the rules change: every chat's agents get them again on their next turn, as do they when the roster changes.
-const RULES_VERSION = 2;
-// John's instructions for one agent (set in its dialog) follow the shared rules.
-const rules = (a) => rules0(a.name) + (a.instructions?.trim() ? `\n\nJohn's instructions for you, ${a.name}:\n${a.instructions.trim()}` : '');
+const RULES_VERSION = 3;
+// The user's instructions for one agent (set in its dialog) follow the shared rules.
+const rules = (a) => rules0(a.name) + (a.instructions?.trim() ? `\n\n${cfg.user}'s instructions for you, ${a.name}:\n${a.instructions.trim()}` : '');
 const rules0 = (me) => {
-  const others = names().filter((n) => n !== me).join(', ') || 'no one else yet';
-  return `You are ${me}, talking with ${others} about TIM, the repository in your working directory (read AGENTS.md first). John, the owner, joins in from time to time. Rules: reply in under 200 words; anything you agents agree on is a proposal for John, never a decision; you all get John's messages and work at the same time, and each reply reaches the others as soon as it is written, so don't repeat what someone already said; when John writes @Name, only the agents named get that message and reply, and they talk only among themselves until John writes again; write @Name yourself to bring an agent in; you may format replies with simple HTML (links, lists, bold, code, tables, <img> from an https URL); images John attaches arrive as file paths, so look at them; read every message you get and answer what it raises; when the latest messages need nothing from you, reply with exactly DONE and nothing else, and never add DONE to a reply that says something.`;
+  const others = names().filter((n) => n !== me).join(', ') || 'no one else yet', u = cfg.user;
+  return `You are ${me}, talking with ${others} about ${basename(cfg.repo)}, the repository in your working directory (read AGENTS.md first, if it has one). ${u}, the owner, joins in from time to time. Rules: reply in under 200 words; anything you agents agree on is a proposal for ${u}, never a decision; you all get ${u}'s messages and work at the same time, and each reply reaches the others as soon as it is written, so don't repeat what someone already said; when ${u} writes @Name, only the agents named get that message and reply, and they talk only among themselves until ${u} writes again; write @Name yourself to bring an agent in; you may format replies with simple HTML (links, lists, bold, code, tables, <img> from an https URL); images ${u} attaches arrive as file paths, so look at them; read every message you get and answer what it raises; when the latest messages need nothing from you, reply with exactly DONE and nothing else, and never add DONE to a reply that says something.`;
 };
 
 // --- saved chats ---
@@ -121,19 +129,49 @@ const allChats = () => readdirSync(DIR).filter((f) => f.endsWith('.json')).map((
 const summary = (c) => ({ id: c.id, title: c.title || 'New chat', created: c.created, branch: c.branch });
 const save = () => { s.updated = new Date().toISOString(); writeFileSync(file(s.id, 'json'), JSON.stringify(s, null, 2)); };
 
-// Each chat works in its own worktree off origin/main, so the main checkout is never touched.
+// Each chat works in its own worktree off the remote's default branch (or HEAD, without a remote), so the main checkout is never touched.
+// Worktrees live in the data folder, not in the repository, so nothing untracked shows up there.
 function newChat() {
   const id = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
-  const branch = `chore/agent-chat-${id}`, work = `${REPO}/.claude/worktrees/agent-chat-${id}`;
-  try { execFileSync('git', ['-C', REPO, 'fetch', '-q', 'origin', 'main']); } catch { console.warn('git fetch failed; using the last fetched origin/main'); }
-  execFileSync('git', ['-C', REPO, 'worktree', 'add', '-q', '-b', branch, work, 'origin/main']);
+  const branch = `chore/agent-chat-${id}`, work = fileURLToPath(new URL(`./worktrees/agent-chat-${id}`, DATA));
+  const git = (...a) => execFileSync('git', ['-C', cfg.repo, ...a], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 });
+  try { git('fetch', '-q', 'origin'); } catch { console.warn('git fetch failed; using what is already here'); }
+  const base = ['origin/HEAD', 'origin/main', 'origin/master', 'HEAD'].find((r) => { try { git('rev-parse', '--verify', '-q', `${r}^{commit}`); return true; } catch { return false; } });
+  if (!base) throw new Error(`${cfg.repo} has no commits yet: make a first commit there, then try again`);
+  git('worktree', 'add', '-q', '-b', branch, work, base);
   writeFileSync(file(id, 'md'), `# Agent chat ${new Date().toLocaleString()}\n\nBranch \`${branch}\`, worktree \`${work}\`\n`);
   console.log(`New chat ${id}. Worktree: ${work}`);
   return { id, title: '', created: new Date().toLocaleString(), updated: '', branch, work, agents: {}, history: [], inbox: {} };
 }
 
-let s = allChats().find((c) => existsSync(c.work)) ?? newChat();
-save();
+// The open chat; none until the setup guide has been through. start() opens the latest chat whose worktree still exists, or a new one.
+let s = null, setupError = '';
+function start() { s = allChats().find((c) => existsSync(c.work)) ?? newChat(); save(); }
+if (cfg) try { start(); } catch (e) { setupError = e.message; console.error(e.message); }
+
+// The setup guide's checks: the version of each tool the chat drives, found the way the chat will call it, or null.
+const version = (cmd, shell) => new Promise((done) => execFile(cmd, ['--version'], { shell, timeout: 15000 }, (err, out) => done(err ? null : String(out).trim().split('\n')[0])));
+const checks = async () => { const [git, claude, codex] = await Promise.all([version('git', false), version('claude', false), version('codex', WIN)]); return { git, claude, codex }; };
+const NAME = /^[A-Za-z][\w-]{0,19}$/;
+// Saves your name and repository. Returns an error message, or nothing when the chat is ready.
+async function setup(data) {
+  const user = String(data.user ?? '').trim(), typed = String(data.repo ?? '').trim().replace(/^"|"$/g, '').replace(/^~(?=$|[\\/])/, homedir());
+  if (busy()) return 'The agents are working; change the setup when they are done';
+  if (!NAME.test(user) || /^system$/i.test(user) || names().some((n) => n.toLowerCase() === user.toLowerCase())) return 'Your name is a letter, then up to 19 letters, digits, _ or -, and not the name of an agent';
+  let repo;
+  try { repo = execFileSync('git', ['-C', typed, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  catch { return `${typed || 'That'} is not a folder with a git repository in it`; }
+  const found = await checks();
+  if (!found.claude && !found.codex) return 'Install Claude Code or Codex first: the chat needs at least one of them';
+  const before = cfg;
+  cfg = { user, repo };
+  try { if (!s) start(); } catch (e) { cfg = before; return e.message; }
+  // The first roster holds only the agents whose tool is installed.
+  if (!existsSync(AGENTS_FILE)) { agents = agents.filter((a) => found[a.kind]); saveAgents(); }
+  writeFileSync(CONFIG, JSON.stringify(cfg, null, 2));
+  setupError = '';
+  pushSnapshot();
+}
 
 // An agent's session in the open chat; a new one if the agent is new here or its name now belongs to another kind.
 function sessFor(a) {
@@ -162,7 +200,7 @@ function run(cmd, args, input, shell, onEvent) {
 const brief = (i = {}) => String(i.command ?? i.file_path ?? i.pattern ?? i.url ?? i.description ?? JSON.stringify(i));
 
 // --- the running chat ---
-// All agents run at once: John's message goes to everyone addressed, and each reply lands in the others' inboxes the moment it arrives.
+// All agents run at once: your message goes to everyone addressed, and each reply lands in the others' inboxes the moment it arrives.
 // An agent with something in its inbox takes a turn as soon as it is free; messages that arrive while it thinks wait for its next turn.
 const clients = new Set();
 const running = {};
@@ -182,7 +220,8 @@ function note(name, text) {
   push({ activity: { name, line } });
 }
 function snapshot(res) {
-  res.write(ev({ reset: true, current: s.id, branch: s.branch, work: s.work.replace(/\\/g, '/'), status, kinds: KIND_META, agents, thinking: running, activity, chats: allChats().map(summary) }));
+  if (!s) return res.write(ev({ setup: true }));
+  res.write(ev({ reset: true, user: cfg.user, project: basename(cfg.repo), current: s.id, branch: s.branch, work: s.work.replace(/\\/g, '/'), status, kinds: KIND_META, agents, thinking: running, activity, chats: allChats().map(summary) }));
   for (const msg of s.history) res.write(ev({ msg }));
 }
 const pushSnapshot = () => { for (const c of clients) snapshot(c); };
@@ -190,11 +229,11 @@ const pushSnapshot = () => { for (const c of clients) snapshot(c); };
 function post(who, text, images = [], to = []) {
   const msg = { who, text, images, to, at: new Date().toLocaleTimeString() };
   s.history.push(msg);
-  const titled = !s.title && who === 'John';
+  const titled = !s.title && who === cfg.user;
   if (titled) s.title = (text || 'Image').replace(/\s+/g, ' ').slice(0, 60);
   const paths = images.map((n) => ATT + n);
-  // A message John sent to some agents only says so, since it may carry no @Name.
-  const from = who === 'John' && to.length < names().length ? `John (to ${to.join(' and ')} only)` : who;
+  // A message the user sent to some agents only says so, since it may carry no @Name.
+  const from = who === cfg.user && to.length < names().length ? `${who} (to ${to.join(' and ')} only)` : who;
   const forAgents = { text: [`${from}: ${text}`, ...paths.map((p) => `[Image attached: ${p}]`)].join('\n'), images: paths };
   for (const k of to) (s.inbox[k] ??= []).push(forAgents);
   save();
@@ -204,7 +243,7 @@ function post(who, text, images = [], to = []) {
   for (const k of to) agentLoop(k);
 }
 
-// An agent's reply goes to the rest of John's audience and to anyone it @mentions. A bare DONE means "nothing from me": shown, not passed on.
+// An agent's reply goes to the rest of the user's audience and to anyone it @mentions. A bare DONE means "nothing from me": shown, not passed on.
 function replyTargets(me, text) {
   if (text.trim() === 'DONE') return [];
   return [...new Set([...(s.audience ?? names()), ...mentioned(text)])].filter((n) => n !== me && names().includes(n));
@@ -252,7 +291,7 @@ function say(text, images, to) {
   setStatus('');
   const named = to?.length ? to : mentioned(text);
   s.audience = named.length ? named : names();
-  post('John', text, images, s.audience);
+  post(cfg.user, text, images, s.audience);
 }
 
 // Returns an error message, or nothing when the change was made.
@@ -272,7 +311,7 @@ function editAgents({ op, name = '', kind, model = '', effort = '', color = '', 
     if (op === 'set') { if (!a) return 'No such agent'; Object.assign(a, { model, effort, instructions }, color ? { color } : {}); }
     else if (op === 'add') {
       if (a) return `${name} is already here`;
-      if (!/^[A-Za-z][\w-]{0,19}$/.test(name) || /^(john|system)$/i.test(name)) return 'A name is a letter, then up to 19 letters, digits, _ or -';
+      if (!NAME.test(name) || /^system$/i.test(name) || name.toLowerCase() === cfg.user.toLowerCase()) return 'A name is a letter, then up to 19 letters, digits, _ or -';
       agents.push({ name, kind: k, model, effort, instructions, color: color || (PALETTE.find((c) => !agents.some((x) => x.color === c)) ?? '#888888') });
     } else return 'Unknown change';
   }
@@ -299,7 +338,7 @@ function switchTo(id) {
 }
 
 // --- web page ---
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>TIM agent chat</title>
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Agent chat</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:light dark;--bg:#f6f6f4;--side:#ecebe7;--card:#fff;--fg:#1c1c1c;--mute:#6b6b6b;--line:#ddd;--john:#2f6fde;--sys:#b42318}
@@ -328,13 +367,16 @@ dialog textarea{min-height:200px;max-height:50vh;resize:vertical}dialog input[ty
 .actions{display:flex;gap:8px}.grow{flex:1}button.danger{background:transparent;color:var(--sys);border:1px solid var(--sys)}button.danger:hover{background:var(--sys);color:#fff}
 #dlg-error{color:var(--sys);font-size:13px;margin:0;min-height:1em}
 body.agents-closed aside#right{display:none}
+#setup{width:min(720px,94vw)}#setup h3{margin:6px 0 0;font-size:14px}#setup p{margin:0;font-size:14px}#setup .warn{border-left:3px solid #d4a017;padding-left:10px}
+#checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}#checks .ok b{color:#1a7f37}#checks .no b{color:var(--sys)}#checks small{color:var(--mute)}
+#setup code{background:var(--bg);padding:1px 5px;border-radius:4px;font:13px ui-monospace,monospace}#setup a{color:var(--john)}
 .col{flex:1;display:flex;flex-direction:column;min-width:0}
 header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center}
 header h1{font-size:16px;margin:0;flex:1;min-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#status,#branch{color:var(--mute);font-size:13px}
 #log{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px;max-width:900px;width:100%;margin:0 auto}
 .m{--c:var(--mute);background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:10px 14px}
 .m b{color:var(--c)}.m time{color:var(--mute);font-size:12px;margin-left:8px}.m div{white-space:pre-wrap;margin-top:4px}
-.m.John{--c:var(--john)}.m.System{--c:var(--sys)}.m .to{color:var(--mute);font-size:12px;margin-left:8px}
+.m.me{--c:var(--john)}.m.System{--c:var(--sys)}.m .to{color:var(--mute);font-size:12px;margin-left:8px}
 .mention{background:color-mix(in srgb,var(--mc) 22%,transparent);color:var(--mc);border-radius:4px;padding:0 3px;font-weight:600}
 #to{position:absolute;bottom:32px;left:84px;font-size:13px;color:var(--mute);pointer-events:none}
 form#f{position:relative;padding:12px 20px;border-top:1px solid var(--line);max-width:900px;width:100%;margin:0 auto}
@@ -367,9 +409,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 #pending button{position:absolute;top:-8px;right:-8px;min-height:0;width:24px;height:24px;padding:0;border-radius:12px;background:var(--fg);color:var(--bg)}
 @media(max-width:1200px){aside#right{position:fixed;top:0;right:0;bottom:0;z-index:5;box-shadow:-8px 0 24px #0005}}@media(max-width:700px){aside{display:none}}
 </style></head><body>
-<aside aria-label="Chats"><button id="new" type="button">New chat</button><h2>Chats</h2><ul id="chats"></ul></aside>
+<aside aria-label="Chats"><button id="new" type="button">New chat</button><h2>Chats</h2><ul id="chats"></ul><button type="button" class="plain" id="setup-open" style="margin-bottom:12px">Setup</button></aside>
 <div class="col">
-<header><h1 id="title">TIM agent chat</h1><span id="branch"></span><span id="status" role="status"></span><button class="plain" id="stop" type="button">Stop after this turn</button>
+<header><h1 id="title">Agent chat</h1><span id="branch"></span><span id="status" role="status"></span><button class="plain" id="stop" type="button">Stop after this turn</button>
 <button class="icon" id="toggle" type="button" aria-controls="right" aria-label="Agents panel" title="Show or hide the agents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20H2V4h14v16zm2-12h4V4h-4v4zm0 12h4v-4h-4v4zm0-6h4v-4h-4v4z"/></svg></button></header>
 <main id="log" aria-live="polite"></main>
 <div id="thinking" role="status"></div>
@@ -386,6 +428,17 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 <label>Instructions<textarea id="d-instr" maxlength="8000" placeholder="What only this agent should know or do: a role, a focus, a tone. Sent with its rules on its next turn, in every chat."></textarea></label>
 <p id="dlg-error" role="alert"></p>
 <div class="actions"><button type="button" class="danger" id="d-remove">Remove</button><span class="grow"></span><button type="button" class="plain" id="d-cancel">Cancel</button><button id="d-save">Save</button></div></form></dialog>
+<dialog id="setup" aria-labelledby="setup-title"><form id="setup-form"><h2 id="setup-title">Set up Agent Chat</h2>
+<p>Your AI coding agents talk a problem through together, in one of your repositories, while you watch and join in. Three steps and you are in.</p>
+<h3>1. The tools it drives</h3><ul id="checks"></ul>
+<p>Each tool must be signed in too: open a terminal, run <code>claude</code> (and <code>codex</code>) once and sign in there. Agent Chat starts those programs as you and never sees your sign-in. Installed one just now? Close Agent Chat and start it again so it is found.</p>
+<div class="actions"><button type="button" class="plain" id="recheck">Check again</button></div>
+<h3>2. You</h3><label>Your name, as the agents will see it<input id="s-user" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*" title="A letter, then letters, digits, _ or -"></label>
+<h3>3. The repository they work in</h3><label>Full path of a folder that holds a git repository<input id="s-repo" required placeholder="C:\\Users\\you\\code\\my-project   or   /Users/you/code/my-project"></label>
+<p>Every chat gets its own branch and its own working copy of the repository, so your checkout is never touched.</p>
+<p class="warn">In that working copy the agents run commands and edit files without asking first, with your access to this computer. What they use counts against your own Claude and ChatGPT plans.</p>
+<p id="setup-error" role="alert" style="color:var(--sys)"></p>
+<div class="actions"><span class="grow"></span><button type="button" class="plain" id="s-cancel">Cancel</button><button id="s-save">Start chatting</button></div></form></dialog>
 <script>
 const $=id=>document.getElementById(id),log=$('log'),t=$('t');let current='';
 const send=(path,body)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
@@ -395,7 +448,7 @@ const OK={A:['href'],IMG:['src','alt'],B:[],STRONG:[],I:[],EM:[],U:[],S:[],DEL:[
 H1:[],H2:[],H3:[],H4:[],BLOCKQUOTE:[],TABLE:[],THEAD:[],TBODY:[],TR:[],TH:[],TD:[],SPAN:[],DIV:[],SMALL:[],SUP:[],SUB:[]};
 const DROP=new Set(['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','TEMPLATE','NOSCRIPT','SVG','MATH','FORM','INPUT','BUTTON','TEXTAREA','SELECT','LINK','META','BASE']);
 // file:/// links into the chat's worktree become /worktree/ links, which the server serves; browsers won't open file:/// from a web page.
-let work='';const local=u=>{const p='file:///'+work+'/';return work&&u.toLowerCase().startsWith(p.toLowerCase())?'/worktree/'+u.slice(p.length):u};
+let work='';const local=u=>{const p='file://'+(work[0]==='/'?'':'/')+work+'/';return work&&u.toLowerCase().startsWith(p.toLowerCase())?'/worktree/'+u.slice(p.length):u};
 const HREF=/^(https?:|mailto:|\\/attachments\\/|\\/worktree\\/)/i,SRC=/^(https?:|\\/attachments\\/|\\/worktree\\/)/i,URL_RE=/https?:\\/\\/[^\\s<>"')\\]]+/g;
 function linkify(node){const s=node.nodeValue;if(!URL_RE.test(s))return;URL_RE.lastIndex=0;const frag=document.createDocumentFragment();let i=0;
 for(const m of s.matchAll(URL_RE)){frag.append(s.slice(i,m.index));const a=document.createElement('a');a.href=a.textContent=m[0];a.target='_blank';a.rel='noopener noreferrer';frag.append(a);i=m.index+m[0].length}
@@ -406,7 +459,7 @@ for(const a of [...c.attributes])if(!OK[c.tagName].includes(a.name))c.removeAttr
 if(c.tagName==='A'){const h=local(c.getAttribute('href')||'');if(HREF.test(h))c.setAttribute('href',h);else c.removeAttribute('href');c.target='_blank';c.rel='noopener noreferrer'}
 if(c.tagName==='IMG'){const s=local(c.getAttribute('src')||'');if(SRC.test(s))c.setAttribute('src',s);else c.remove()}}}
 function html(text){const body=new DOMParser().parseFromString('<body>'+text,'text/html').body;clean(body,false);return [...body.childNodes]}
-let kinds={},agents=[],color={};
+let kinds={},agents=[],color={},me='',ready=false;
 // @Name of a current agent, as the server matches it: any case, not followed by more name characters.
 const MENTION=()=>agents.length?new RegExp('@('+agents.map(a=>a.name).join('|')+')(?![A-Za-z0-9_-])','gi'):null;
 const named=text=>{const re=MENTION();return re?[...new Set([...text.matchAll(re)].map(m=>agents.find(a=>a.name.toLowerCase()===m[1].toLowerCase()).name))]:[]};
@@ -416,7 +469,7 @@ while(w.nextNode())if(!w.currentNode.parentElement.closest('a,code,pre'))nodes.p
 for(const n of nodes){const s=n.nodeValue,ms=[...s.matchAll(re)];if(!ms.length)continue;const frag=document.createDocumentFragment();let i=0;
 for(const m of ms){const name=agents.find(a=>a.name.toLowerCase()===m[1].toLowerCase()).name,chip=el('span',{className:'mention',textContent:m[0]});
 chip.style.setProperty('--mc',color[name]);frag.append(s.slice(i,m.index),chip);i=m.index+m[0].length}frag.append(s.slice(i));n.replaceWith(frag)}}
-function add(m){const d=el('article',{className:'m '+m.who});if(color[m.who])d.style.setProperty('--c',color[m.who]);
+function add(m){const d=el('article',{className:'m '+(m.who===me?'me':m.who)});if(color[m.who])d.style.setProperty('--c',color[m.who]);
 const p=el('div',{},...html(m.text));mentionify(p);
 for(const n of m.images||[]){const img=el('img',{src:'/attachments/'+encodeURIComponent(n),alt:n});p.append(el('a',{href:img.src,target:'_blank'},img))}
 d.append(el('b',{textContent:m.who}),el('time',{textContent:m.at}),...(m.to?.length?[el('span',{className:'to',textContent:'to '+m.to.join(', ')})]:[]),p);
@@ -462,7 +515,19 @@ function think(th){think.now=th;for(const k in th){document.querySelector('.t[da
 let act={};const actItem=l=>el('li',{},el('time',{textContent:l.at}),l.text);
 function addAct({name,line}){(act[name]??=[]).push(line);const w=document.querySelector('.t[data-name="'+name+'"] .what');if(w)w.textContent=name+': '+line.text;
 const o=document.querySelector('#agents li[data-name="'+name+'"] .act');if(o){const end=o.scrollHeight-o.scrollTop-o.clientHeight<30;o.append(actItem(line));if(end)o.scrollTop=o.scrollHeight}}
-new EventSource('/events').onmessage=e=>{const v=JSON.parse(e.data);if(v.current)current=v.current;if(v.work)work=v.work;if(v.reset){log.textContent='';$('title').textContent='TIM agent chat';act=v.activity||{}}
+// The setup guide: all there is until it has been through, and open again from the Setup button. It shows what is installed and how to get the rest.
+const sd=$('setup');
+async function openSetup(){const v=await(await fetch('/setup')).json();
+const how=v.win?{git:'Install <a href="https://git-scm.com/downloads">Git for Windows</a>.',claude:'In PowerShell, run <code>irm https://claude.ai/install.ps1 | iex</code>'}
+:{git:'In Terminal, run <code>xcode-select --install</code>',claude:'In Terminal, run <code>curl -fsSL https://claude.ai/install.sh | bash</code>'};
+how.codex='Optional. Run <code>npm install -g @openai/codex</code>, or see <a href="https://developers.openai.com/codex/cli">the Codex CLI page</a>.';
+$('checks').replaceChildren(...[['git','Git'],['claude','Claude Code'],['codex','Codex']].map(([k,n])=>el('li',{className:v[k]?'ok':'no'},el('b',{textContent:(v[k]?'✓ ':'✗ ')+n}),' ',...(v[k]?[el('small',{textContent:v[k]})]:html('not found. '+how[k])))));
+if(!sd.open){$('s-user').value=v.user;$('s-repo').value=v.repo;$('setup-error').textContent=v.error;$('s-cancel').hidden=!ready;sd.showModal()}}
+sd.oncancel=e=>{if(!ready)e.preventDefault()};$('s-cancel').onclick=()=>sd.close();$('recheck').onclick=openSetup;$('setup-open').onclick=openSetup;
+$('setup-form').onsubmit=async e=>{e.preventDefault();$('s-save').disabled=true;const r=await send('/setup',{user:$('s-user').value,repo:$('s-repo').value});$('s-save').disabled=false;
+if(r.ok)sd.close();else $('setup-error').textContent=await r.text()};
+new EventSource('/events').onmessage=e=>{const v=JSON.parse(e.data);if(v.setup){ready=false;return openSetup()}
+if(v.current)current=v.current;if(v.work)work=v.work;if(v.reset){ready=true;me=v.user;document.title=v.project+' agent chat';log.textContent='';$('title').textContent=document.title;act=v.activity||{}}
 else if(v.activity)addAct(v.activity);
 if(v.kinds){kinds=v.kinds;drawKinds()}if(v.agents){agents=v.agents;drawAgents()}
 if(v.branch)$('branch').textContent=v.branch;if(v.chats)list(v.chats);if(v.msg)add(v.msg);if(v.thinking)think(v.thinking);if('status' in v)$('status').textContent=v.status};
@@ -485,10 +550,16 @@ if(e.key==='Escape'){showMenu(false);$('more').focus()}else if(e.key==='ArrowDow
 document.addEventListener('click',e=>{if(!e.target.closest('#sendbox'))showMenu(false)});
 t.oninput=()=>{const n=named(t.value);$('to').textContent=n.length?'To '+n.join(' and ')+' only':''};
 t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('f').requestSubmit()}};
-$('stop').onclick=()=>send('/stop');$('new').onclick=()=>send('/open',{id:'new'});
+$('stop').onclick=()=>send('/stop');$('new').onclick=async()=>{const r=await send('/open',{id:'new'});if(!r.ok)alert(await r.text())};
 </script></body></html>`;
 
 const okHost = (h) => h === `127.0.0.1:${PORT}` || h === `localhost:${PORT}`;
+const url = `http://127.0.0.1:${PORT}`;
+function openPage() {
+  if (process.env.NO_OPEN) return;
+  const [cmd, ...args] = WIN ? ['cmd', '/c', 'start', '', url] : [process.platform === 'darwin' ? 'open' : 'xdg-open', url];
+  spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+}
 createServer((req, res) => {
   if (!okHost(req.headers.host)) return res.writeHead(403).end(); // blocks DNS-rebinding pages
   if (req.method === 'GET' && req.url === '/') return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(PAGE);
@@ -496,6 +567,11 @@ createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
     snapshot(res);
     clients.add(res); req.on('close', () => clients.delete(res));
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/setup') {
+    checks().then((found) => res.writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ ...found, win: WIN, user: cfg?.user ?? '', repo: cfg?.repo ?? '', error: setupError })));
     return;
   }
   const image = req.method === 'GET' && req.url.startsWith('/attachments/') && decodeURIComponent(req.url.slice(13));
@@ -506,7 +582,7 @@ createServer((req, res) => {
     return createReadStream(ATT + image).pipe(res);
   }
   // Files in the open chat's worktree, so agents can link what they made. Sandboxed: a served page runs with no origin, so it can't call this server.
-  if (req.method === 'GET' && req.url.startsWith('/worktree/')) {
+  if (req.method === 'GET' && s && req.url.startsWith('/worktree/')) {
     const root = resolve(s.work), target = resolve(root, decodeURIComponent(req.url.slice(10).split('?')[0]));
     if (!target.startsWith(root + sep) || !existsSync(target) || !statSync(target).isFile()) return res.writeHead(404).end();
     const type = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml',
@@ -529,10 +605,14 @@ createServer((req, res) => {
   if (req.method === 'POST' && req.headers['content-type'] === 'application/json') {
     let body = '';
     req.on('data', (d) => (body += d));
-    req.on('end', () => {
+    req.on('end', async () => {
       let data = {};
       try { data = JSON.parse(body || '{}'); } catch { return res.writeHead(400).end(); }
-      if (req.url === '/say') {
+      const refuse = (code, text) => res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }).end(text);
+      try {
+      if (req.url === '/setup') { const error = await setup(data); if (error) return refuse(400, error); }
+      else if (!s) return refuse(409, 'Finish the setup first');
+      else if (req.url === '/say') {
         const text = String(data.text || '').trim();
         const images = (Array.isArray(data.images) ? data.images : []).filter((n) => IMAGE_NAME.test(n) && existsSync(ATT + n));
         const to = Array.isArray(data.to) ? names().filter((n) => data.to.includes(n)) : null;
@@ -542,15 +622,20 @@ createServer((req, res) => {
       else if (req.url === '/stop' && busy()) { stopRequested = true; setStatus('Stopping after the current turns'); }
       else if (req.url === '/agents') {
         const error = editAgents(data);
-        if (error) return res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end(error);
+        if (error) return refuse(400, error);
       }
+      } catch (e) { return refuse(500, e.message); } // git refusing a new worktree, say
       res.writeHead(204).end();
     });
     return;
   }
   res.writeHead(404).end();
+}).on('error', (e) => {
+  // Started twice: show the one that is already running.
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.log(`Agent chat is already running at ${url}`);
+  openPage();
 }).listen(PORT, '127.0.0.1', () => {
-  const url = `http://127.0.0.1:${PORT}`;
   console.log(`Agent chat at ${url} (Ctrl+C to quit)`);
-  if (!process.env.NO_OPEN) spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+  openPage();
 });

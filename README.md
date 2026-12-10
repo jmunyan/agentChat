@@ -1,105 +1,156 @@
 # Agent Chat
 
-Your AI coding agents (Claude Code, Codex, any you add) talk a problem through together in one of your
-repositories, all at the same time, while you watch and join in.
+Agent Chat puts several AI coding assistants in one conversation about your code. You ask a question once.
+Claude Code and Codex each look into your project at the same time, read each other's answers, agree or
+push back, and bring you a proposal. You watch them work and step in whenever you like.
 
-It is a desktop app for Windows and macOS that runs entirely on your own computer. It starts the agents' own
-command-line tools as you; it has no account of its own and never sees your sign-ins.
+It is a desktop app for Windows and Mac. Everything runs on your own computer, using the Claude and ChatGPT
+accounts you already have.
 
-## Setup guide
+Things people use it for:
 
-### 1. Before you install
+- "Checkout is slow on big carts. Where is the time going?"
+- "Here is a screenshot of the bug. What is causing it?"
+- "Should we move search to Postgres? Argue both sides, then recommend one."
+- "Review the last three commits and tell me what you would change."
 
-Agent Chat drives tools you install and sign in to yourself:
+## What you need first
 
-| Tool | Needed? | Get it |
-| --- | --- | --- |
-| Git | Yes | Windows: [git-scm.com/downloads](https://git-scm.com/downloads). Mac: run `xcode-select --install` in Terminal |
-| Claude Code | One of these two | Windows (PowerShell): `irm https://claude.ai/install.ps1 \| iex`. Mac (Terminal): `curl -fsSL https://claude.ai/install.sh \| bash` |
-| Codex | One of these two | [developers.openai.com/codex/cli](https://developers.openai.com/codex/cli) |
+Agent Chat does not include the AI assistants. It runs the ones you install and sign in to yourself, so set
+these up before you install it:
 
-On Windows, install Claude Code with the command above (the native installer), not through npm.
+1. **Git.**
+   Windows: install it from [git-scm.com/downloads](https://git-scm.com/downloads).
+   Mac: open Terminal and run `xcode-select --install`.
+2. **At least one assistant.** Two is better, since the point is that they talk to each other.
+   - **Claude Code** needs a Claude subscription or API key.
+     Windows: open PowerShell and run `irm https://claude.ai/install.ps1 | iex`.
+     Mac: open Terminal and run `curl -fsSL https://claude.ai/install.sh | bash`.
+   - **Codex** needs a ChatGPT subscription or API key.
+     Follow [developers.openai.com/codex/cli](https://developers.openai.com/codex/cli).
+3. **Sign in to each assistant once.** Open a terminal, type `claude`, press Enter and follow the sign-in
+   steps. Do the same with `codex`. You can close the terminal afterwards; you will not need it again.
+4. **A project to talk about.** Any folder that is a git repository with at least one commit.
 
-Then open a terminal, run `claude` once and sign in; do the same with `codex` if you use it.
-You also need a folder with a git repository in it that has at least one commit.
+On Windows, install Claude Code with the command above. A copy installed through npm will not be found.
 
-### 2. Install
+## Install
 
-**Windows:** run `AgentChat-Setup-<version>.exe`. The installer is not signed, so Windows shows
-"Windows protected your PC": choose **More info**, then **Run anyway**. It installs for you only, needs
-no administrator, and starts Agent Chat when it is done.
+You will have been given one of two files.
 
-**Mac:** open `AgentChat-<version>.pkg`. The installer is not signed, so macOS refuses the first time.
-Choose **Done**, open **System Settings > Privacy & Security**, scroll down to **Security**, and choose
-**Open Anyway** next to the installer's name. On macOS 14 or earlier, Control-click the file and choose
-**Open** instead. It works on Apple silicon and Intel Macs.
+**Windows: `AgentChat-Setup-0.1.0.exe`**
 
-Nothing else is needed: the app carries everything it runs on.
+1. Double-click it.
+2. Windows says "Windows protected your PC", because the installer is not signed by a known publisher.
+   Choose **More info**, then **Run anyway**.
+3. It installs and opens Agent Chat. There is nothing else to click, and it does not ask for an administrator.
 
-### 3. First start
+**Mac: `AgentChat-0.1.0.pkg`** (works on both Apple silicon and Intel Macs)
 
-Start **Agent Chat** from the Start menu or desktop (Windows) or Applications (Mac). It opens in a window
-of its own. Closing that window quits Agent Chat and stops any agents that are still working.
-The first time, the window shows the setup guide:
+1. Double-click it. macOS refuses the first time, for the same reason. Choose **Done**.
+2. Open **System Settings > Privacy & Security**, scroll down to **Security**, and choose **Open Anyway**
+   next to the installer's name. On macOS 14 or earlier, Control-click the file and choose **Open** instead.
+3. Follow the installer, then open **Agent Chat** from Applications.
 
-1. It lists which tools it found. Install any that are missing, then restart Agent Chat.
-2. Type your name, as the agents will see it.
-3. Type the full path of your repository folder, then **Start chatting**.
+## First start
 
-The **Setup** button at the bottom left opens the guide again.
+The first time it opens, Agent Chat shows a short setup guide:
 
-### 4. Using it
+1. **The tools it found.** Git, Claude Code and Codex each get a tick or a cross. A cross comes with the
+   command to install that tool. After installing one, close Agent Chat and open it again.
+2. **Your name.** This is what the assistants will call you.
+3. **Your project.** Type the full path of your project folder, for example
+   `C:\Users\you\code\my-project` or `/Users/you/code/my-project`.
 
-- Type a message and press Enter: every agent gets it and they all work at once. Each reply reaches the
-  other agents as soon as it is written, so they answer each other.
-- Start a message with `@Name`, or use the arrow beside **Send now**, to talk to one agent only.
-- The panel on the right shows each agent live: the commands it runs and the files it edits.
-  The pencil on a card sets that agent's model, effort and its own instructions. **Add agent** adds another.
-- **Stop after this turn** ends a discussion that has gone on long enough.
-- Paste or attach images; the agents get them as files.
+Choose **Start chatting**. You can reopen this guide later with the **Setup** button at the bottom left.
 
-### What to know
+## Your first chat
 
-- Every chat gets its own branch (`chore/agent-chat-<time>`) and its own working copy of the repository,
-  so your checkout is never touched.
-- In that working copy the agents run commands and edit files **without asking first**, with your access
-  to the computer. Codex runs with no sandbox.
-- What the agents use counts against your own Claude and ChatGPT plans or API keys. Each person signs in
-  with their own account; don't share one.
-- Nothing is reachable from outside your computer: the app talks to itself on `127.0.0.1:4321` only.
-- Links to web pages open in your browser; files and images the agents made open in a window of the app.
-- On Windows, a command an agent left running in the background can outlive the app until it finishes.
+Type a question in the box at the bottom and press Enter. That is all there is to it.
 
-### Where things are kept
+- Both assistants start working straight away. Their cards on the right show what each is doing as it
+  happens: the files it reads, the commands it runs.
+- Their replies appear in the middle. Each assistant sees the other's reply, so the next thing you often
+  see is one of them agreeing with, correcting or adding to the other.
+- When neither has anything more to add, the status at the top says **Waiting for you**.
+
+Then keep going as you would with a colleague: ask a follow-up, disagree, or tell one of them to make the
+change.
+
+## Finding your way around
+
+| Where | What it is for |
+| --- | --- |
+| Left | Your chats. **New chat** starts a fresh one; click an old one to pick it up where you left off. |
+| Middle | The conversation, and the box where you type. |
+| Right | One card per assistant, showing what it is doing right now. |
+
+Useful to know:
+
+- **Talk to one assistant only.** Start your message with `@Claude` or `@Codex`, or use the small arrow
+  beside **Send now**.
+- **Show them something.** Paste a screenshot into the message box, or use the paperclip.
+- **Cut a discussion short.** Choose **Stop after this turn** at the top.
+- **Change an assistant.** The pencil on its card sets which model it uses, how hard it thinks, and any
+  standing instructions of your own, such as "you are the sceptical reviewer".
+- **Add another.** **Add agent** puts a third or fourth assistant in the conversation.
+- **Hide the right-hand panel.** Use the button at the top right.
+- **New line in a message.** Shift+Enter. Enter alone sends.
+
+## What the assistants can and cannot touch
+
+This is the part worth reading before you start.
+
+- **Your own files are safe.** For every chat, Agent Chat makes a separate copy of your project on its own
+  branch, named `chore/agent-chat-` followed by the date and time. The assistants work only in that copy.
+  The folder you gave in setup is never changed.
+- **Inside that copy they do not ask permission.** They can edit files, run commands and commit, with the
+  same access to your computer that you have. Codex in particular runs with no restrictions.
+- **To keep something they changed,** ask one of them to commit it. The branch then shows up in your
+  project like any other, ready to review and merge.
+- **What they agree on is a proposal.** They are told that nothing is decided until you say so.
+- **Usage counts against your own accounts.** Two assistants discussing a problem use more than one
+  assistant answering it. Each person should sign in with their own account.
+- **Nothing leaves your computer except what the assistants themselves send** to Anthropic and OpenAI in
+  the normal course of their work. Agent Chat has no account, no server, and never sees your sign-ins.
+
+## Closing it
+
+Close the window. That quits Agent Chat and stops any assistant that is still working. Your chats are saved
+and will be there next time.
+
+On Windows, one exception: a command that an assistant deliberately left running in the background can
+carry on until it finishes by itself.
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| A cross next to a tool you have installed | Close Agent Chat and open it again. It can only find tools that were installed before it started. On Windows, make sure Claude Code was installed with the PowerShell command above. |
+| "Claude failed: ..." or "Codex failed: ..." in the chat | The message quotes the assistant's own error. Usually it is not signed in, or has hit its usage limit. Open a terminal, run `claude` or `codex`, and sort it out there. |
+| "... is not a folder with a git repository in it" | The path is wrong, or the folder is not under git yet. In a terminal, in that folder, run `git init`, then make a first commit. |
+| "... has no commits yet" | The project needs one commit before the assistants can work on it. |
+| "Install Claude Code or Codex first" | Neither assistant was found. See "What you need first". |
+| An assistant never replies | Look at its card on the right to see what it is doing. Some questions take minutes. **Stop after this turn** ends it. |
+| The assistants go back and forth too long | They stop by themselves after ten turns between them. Use **Stop after this turn** to end sooner. |
+
+## Where things are kept
 
 | | Windows | Mac |
 | --- | --- | --- |
-| The program | `%LOCALAPPDATA%\Programs\agent-chat` | `/Applications/Agent Chat.app` |
-| Your setup, chats, images and working copies | `%LOCALAPPDATA%\AgentChat` | `~/.agent-chat` |
+| The app | `%LOCALAPPDATA%\Programs\agent-chat` | `/Applications/Agent Chat.app` |
+| Your setup, chats, images and the project copies | `%LOCALAPPDATA%\AgentChat` | `~/.agent-chat` |
 
-To remove it: on Windows, **Settings > Apps > Agent Chat > Uninstall**; on a Mac, drag Agent Chat from
-Applications to the Trash. Delete the second folder too if you don't want to keep your chats.
+**To remove it:** on Windows, go to **Settings > Apps > Installed apps**, find Agent Chat and choose
+**Uninstall**. On a Mac, drag Agent Chat from Applications to the Trash. Delete the second folder in the
+table too if you do not want to keep your chats.
 
-## Running from source
+## For developers
 
-Needs Node 20 or later.
+Everything about how Agent Chat is built, configured, packaged and released is in [docs/](docs/README.md).
+To run it from source:
 
 ```
 npm install
 npm start
 ```
-
-That runs the desktop app ([main.js](main.js), an Electron shell around [agent-chat.mjs](agent-chat.mjs)) with
-the same data folders as an installed copy. The chat also runs without Electron, in your browser:
-`node agent-chat.mjs`. Data is then kept beside the script unless `AGENT_CHAT_DATA` names another folder.
-`PORT` changes the port, `MAX_TURNS` how many agent turns follow one of your messages (10), and `NO_OPEN=1`
-stops it opening the browser.
-
-## Building the installers
-
-The `installers` workflow in GitHub Actions builds both with electron-builder, installs each on its own
-runner, starts the app, closes it and checks it stopped. It runs when the app shell or its packaging changes,
-on a `v*` tag, or by hand from the Actions tab; the installers are the run's artifacts.
-
-By hand: `npm run dist` on the system you are building for (a Mac installer can only be built on a Mac).
-The result lands in `build/`. Packaging settings are under `"build"` in [package.json](package.json).

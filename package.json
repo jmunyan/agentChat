@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "AI coding agents talk a problem through together in your repository; a desktop app for Windows and macOS",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "achat": "agent-chat.mjs"

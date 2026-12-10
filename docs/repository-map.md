@@ -17,6 +17,7 @@ Back to the [documentation index](README.md).
 | `.github/workflows/installers.yml` | Builds both installers on GitHub, installs each, opens the app, closes it and checks it stopped. |
 | `promo/index.html` | A standalone web page that describes the app, with an animated replay of a chat. Not part of the app. |
 | `README.md` | The first-time user's guide. |
+| `LICENSE` | The MIT license the code is released under. |
 | `docs/` | These pages. |
 | `.gitignore` | Keeps saved data and build output out of git; see below. |
 

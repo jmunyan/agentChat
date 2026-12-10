@@ -167,3 +167,7 @@ To run it from source:
 npm install
 npm start
 ```
+
+## License
+
+[MIT](LICENSE). Agent Chat is independent software; it is not made or endorsed by Anthropic or OpenAI.

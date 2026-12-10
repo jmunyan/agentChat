@@ -19,3 +19,20 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Not covered by this license: the Argo Industries flame
+
+The Argo Industries name and the Argo Industries flame logo belong to Argo
+Industries, LLC. They are not part of the "Software" above and are not
+licensed under the terms above. This applies to the flame wherever it appears
+in this repository, including:
+
+  - installer/icon.ico
+  - installer/icon.icns
+  - the flame drawn as the page icon in agent-chat.mjs
+
+You may run Agent Chat, and pass on unmodified copies of it, with the flame in
+place. No other right to use the name or the flame is given. If you distribute
+a changed version of Agent Chat, or use any part of it in something else,
+remove the flame and the Argo Industries name, or replace them with your own.

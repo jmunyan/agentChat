@@ -170,4 +170,8 @@ npm start
 
 ## License
 
-[MIT](LICENSE). Agent Chat is independent software; it is not made or endorsed by Anthropic or OpenAI.
+[MIT](LICENSE), copyright jmunyan: free for anyone to use, change and share. The one exception is
+the Argo Industries flame used as the app's icon, which belongs to Argo Industries, LLC and is not
+covered; a changed version must replace it.
+
+Agent Chat is independent software; it is not made or endorsed by Anthropic or OpenAI.

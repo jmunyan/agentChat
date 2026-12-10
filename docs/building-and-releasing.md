@@ -136,7 +136,8 @@ The warnings users see on first install go away only with real certificates.
 
 ## The icon
 
-The icon is the Argo Industries flame, white on a black rounded tile. A bare flame would vanish against
+The icon is the Argo Industries flame, white on a black rounded tile. It is not covered by the MIT
+license; see the notice at the end of `LICENSE`. A bare flame would vanish against
 either a light or a dark taskbar, hence the tile.
 
 | File | Used for | Made as |

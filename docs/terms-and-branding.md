@@ -101,7 +101,9 @@ where it has specifically agreed.
 ### How this repository stands
 
 - **The name "Agent Chat"** uses nobody's mark.
-- **The app's own icon** is the Argo Industries flame, which belongs to the author.
+- **The app's own icon** is the Argo Industries flame, which belongs to Argo Industries, LLC. The code is
+  released under the MIT license, but `LICENSE` leaves the flame and the Argo Industries name out of it:
+  unmodified copies may carry them, and a changed version must remove or replace them.
 - **Agent names** such as Claude and Codex are labels the user can change, and state which tool an agent
   runs.
 - **The agent icons inside the app are a problem.** `SPARK` and `BLOSSOM` in `agent-chat.mjs` are drawn by

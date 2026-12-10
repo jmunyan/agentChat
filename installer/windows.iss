@@ -14,6 +14,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=Agent Chat
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\icon.ico
 
 [Tasks]
 Name: desktopicon; Description: "Put a shortcut on the desktop"
@@ -23,10 +25,11 @@ Source: "..\build\node.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\agent-chat.mjs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\codex.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Agent Chat.cmd"; DestDir: "{app}"; Flags: ignoreversion
+Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Agent Chat"; Filename: "{app}\Agent Chat.cmd"; WorkingDir: "{app}"
-Name: "{autodesktop}\Agent Chat"; Filename: "{app}\Agent Chat.cmd"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\Agent Chat"; Filename: "{app}\Agent Chat.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"
+Name: "{autodesktop}\Agent Chat"; Filename: "{app}\Agent Chat.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Agent Chat.cmd"; Description: "Start Agent Chat"; Flags: postinstall nowait skipifsilent

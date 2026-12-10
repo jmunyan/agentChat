@@ -41,6 +41,9 @@ jobs:
           if (-not $found.git -or -not $found.win) { throw 'The installed app did not answer its setup check' }
           if ((Invoke-WebRequest http://127.0.0.1:4321/ -UseBasicParsing).Content -notmatch 'Set up Agent Chat') { throw 'The page is missing the setup guide' }
           if (-not (Test-Path "$env:LOCALAPPDATA\AgentChat\attachments")) { throw 'The data folder was not made in LOCALAPPDATA' }
+          $icon = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Agent Chat.lnk").IconLocation
+          "Shortcut icon: $icon"
+          if ($icon -notmatch 'icon\.ico' -or -not (Test-Path ($icon -replace ',\d+$'))) { throw 'The Start menu shortcut does not use the flame icon' }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -59,6 +62,8 @@ jobs:
           res="/Applications/Agent Chat.app/Contents/Resources"
           file "$res/node-arm64" | grep arm64
           file "$res/node-x64" | grep x86_64
+          sips -g pixelWidth "$res/icon.icns" | grep 1024
+          plutil -extract CFBundleIconFile raw "$res/../Info.plist" | grep -x icon
           NO_OPEN=1 "$res/run.command" > run.log 2>&1 &
           for i in $(seq 30); do curl -fs http://127.0.0.1:4321/setup && break; sleep 1; done
           echo; cat run.log

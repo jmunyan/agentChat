@@ -19,7 +19,7 @@ for arch in arm64 x64; do
   mv "build/${tgz%.tar.gz}/bin/node" "$app/Resources/node-$arch"
 done
 
-cp agent-chat.mjs codex.md installer/mac/run.command "$app/Resources/"
+cp agent-chat.mjs codex.md installer/mac/run.command installer/mac/icon.icns "$app/Resources/"
 # The app itself only opens run.command in Terminal, where the server's window can be seen and closed.
 cat > "$app/MacOS/AgentChat" <<'SH'
 #!/bin/bash
@@ -33,6 +33,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleName</key><string>Agent Chat</string>
 <key>CFBundleIdentifier</key><string>com.github.jmunyan.agentchat</string>
 <key>CFBundleExecutable</key><string>AgentChat</string>
+<key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>LSUIElement</key><true/>

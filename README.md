@@ -74,7 +74,7 @@ The **Setup** button at the bottom left opens the guide again.
 
 | | Windows | Mac |
 | --- | --- | --- |
-| The program | `%LOCALAPPDATA%\Programs\Agent Chat` | `/Applications/Agent Chat.app` |
+| The program | `%LOCALAPPDATA%\Programs\agent-chat` | `/Applications/Agent Chat.app` |
 | Your setup, chats, images and working copies | `%LOCALAPPDATA%\AgentChat` | `~/.agent-chat` |
 
 To remove it: on Windows, **Settings > Apps > Agent Chat > Uninstall**; on a Mac, drag Agent Chat from

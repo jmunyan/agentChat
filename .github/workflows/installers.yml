@@ -26,7 +26,7 @@ jobs:
         run: |
           $setup = (Get-ChildItem build\AgentChat-Setup-*.exe).FullName
           Start-Process $setup -ArgumentList '/S' -Wait
-          $exe = "$env:LOCALAPPDATA\Programs\Agent Chat\Agent Chat.exe"
+          $exe = "$env:LOCALAPPDATA\Programs\agent-chat\Agent Chat.exe"
           if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" | Select-Object FullName; throw 'The app is not installed where the README says' }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Agent Chat.lnk")) { throw 'No Start menu shortcut' }
           $windowsBefore = (Get-Process | Where-Object { $_.MainWindowHandle -ne 0 }).Id

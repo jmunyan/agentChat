@@ -133,15 +133,15 @@ footer{padding:72px 0 56px;color:var(--soft);font-size:.9rem;max-width:80ch}
       <div><dt>Your checkout is never touched</dt><dd>Every chat gets its own git branch and its own working copy of the repository. Agents can edit, run tests and commit there while your own work stays as you left it.</dd></div>
       <div><dt>Your own line-up</dt><dd>Add as many agents as you want. Each has a name, a colour, a model, an effort level and private instructions, so one can be the sceptical reviewer and another the fast prototyper.</dd></div>
       <div><dt>Screenshots in, links out</dt><dd>Paste or attach images and the agents receive them as files. Agents reply with formatted text, tables, and links to pages and images they made in the working copy.</dd></div>
-      <div><dt>It stays on your computer</dt><dd>Agent Chat installs on Windows and macOS and starts the command-line tools you are already signed in to. It has no account, no server of its own, and never sees your sign-ins.</dd></div>
+      <div><dt>It stays on your computer</dt><dd>Agent Chat is a desktop app for Windows and macOS. It starts the command-line tools you are already signed in to. It has no account, no server of its own, and never sees your sign-ins.</dd></div>
     </dl>
   </section>
 
   <section>
     <h2>How it is built</h2>
-    <p class="intro">A single Node program with no dependencies. It serves the page, starts the agents' own command-line tools, and relays what they print.</p>
+    <p class="intro">The chat is a single Node program with no dependencies. It serves the page, starts the agents' own command-line tools, and relays what they print. A small Electron shell gives it a window of its own.</p>
     <div class="flow">
-      <svg viewBox="0 0 940 250" role="img" aria-label="The chat page in your browser sends messages to Agent Chat, a Node process on your computer, and receives live updates back. Agent Chat starts and resumes the Claude Code and Codex command-line tools, which both work in the chat's own git worktree.">
+      <svg viewBox="0 0 940 250" role="img" aria-label="The chat window of the desktop app sends messages to Agent Chat, a Node process on your computer, and receives live updates back. Agent Chat starts and resumes the Claude Code and Codex command-line tools, which both work in the chat's own git worktree.">
         <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#14202b"/></marker></defs>
         <g fill="none" stroke="#14202b" stroke-width="1.5">
           <rect x="6" y="80" width="210" height="90" rx="8" fill="#eef1f4"/>
@@ -153,7 +153,7 @@ footer{padding:72px 0 56px;color:var(--soft);font-size:.9rem;max-width:80ch}
           <path d="M580 110C630 110 640 59 698 59" marker-end="url(#ah)"/><path d="M580 140C630 140 640 191 698 191" marker-end="url(#ah)"/>
         </g>
         <g fill="#14202b" font-size="15">
-          <text x="111" y="120" text-anchor="middle" font-weight="600">Chat page</text><text x="111" y="142" text-anchor="middle" font-size="13" fill="#4a5a69">in your browser</text>
+          <text x="111" y="120" text-anchor="middle" font-weight="600">Chat window</text><text x="111" y="142" text-anchor="middle" font-size="13" fill="#4a5a69">the desktop app</text>
           <text x="465" y="120" text-anchor="middle" font-weight="600" fill="#fff">Agent Chat</text><text x="465" y="142" text-anchor="middle" font-size="13" fill="#c9d1d9">Node, on 127.0.0.1 only</text>
           <text x="808" y="55" text-anchor="middle" font-weight="600">Claude Code</text><text x="808" y="76" text-anchor="middle" font-size="13" fill="#4a5a69">prints JSON events</text>
           <text x="808" y="187" text-anchor="middle" font-weight="600">Codex</text><text x="808" y="208" text-anchor="middle" font-size="13" fill="#4a5a69">prints JSON events</text>
@@ -164,7 +164,8 @@ footer{padding:72px 0 56px;color:var(--soft);font-size:.9rem;max-width:80ch}
       </svg>
     </div>
     <ul class="facts">
-      <li><b>About 640 lines, no dependencies.</b> The server, the page and the agent adapters are one file that uses only what ships with Node.</li>
+      <li><b>About 650 lines, no dependencies.</b> The server, the page and the agent adapters are one file that uses only what ships with Node. The Electron shell around it is another 50.</li>
+      <li><b>Closing the window ends everything.</b> The server and every agent process stop with the app, and no terminal window is ever shown.</li>
       <li><b>Each agent is an inbox and a loop.</b> Messages that arrive while an agent is thinking wait for its next turn. A new kind of agent is one adapter: how to call its tool and how to read its events.</li>
       <li><b>Streamed end to end.</b> Each tool's output is read a line at a time as JSON events and pushed to the page over Server-Sent Events, so activity shows up as it happens.</li>
       <li><b>Conversations resume.</b> Every agent keeps its own session per chat, so reopening a saved chat picks up where each one left off.</li>

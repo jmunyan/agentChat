@@ -6,3 +6,4 @@ build/
 dist/
 config.json
 worktrees/
+node_modules/

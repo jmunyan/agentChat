@@ -2,7 +2,57 @@
   "name": "agent-chat",
   "version": "0.1.0",
   "private": true,
-  "description": "Claude and Codex take turns on TIM in a local web chat",
+  "description": "AI coding agents talk a problem through together in your repository; a desktop app for Windows and macOS",
   "type": "module",
-  "bin": { "achat": "agent-chat.mjs" }
+  "bin": {
+    "achat": "agent-chat.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "com.github.jmunyan.agentchat",
+    "productName": "Agent Chat",
+    "files": [
+      "main.js",
+      "agent-chat.mjs",
+      "codex.md",
+      "installer/icon.ico"
+    ],
+    "directories": {
+      "buildResources": "installer",
+      "output": "build"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "artifactName": "AgentChat-Setup-${version}.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "pkg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "category": "public.app-category.developer-tools"
+    },
+    "pkg": {
+      "artifactName": "AgentChat-${version}.pkg",
+      "identity": null,
+      "installLocation": "/Applications",
+      "isRelocatable": false
+    }
+  }
 }

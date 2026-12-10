@@ -1,10 +1,10 @@
 # Agent Chat
 
 Your AI coding agents (Claude Code, Codex, any you add) talk a problem through together in one of your
-repositories, all at the same time, while you watch and join in from a page in your browser.
+repositories, all at the same time, while you watch and join in.
 
-It runs on your own computer, on Windows and macOS. It starts the agents' own command-line tools as you;
-it has no account of its own and never sees your sign-ins.
+It is a desktop app for Windows and macOS that runs entirely on your own computer. It starts the agents' own
+command-line tools as you; it has no account of its own and never sees your sign-ins.
 
 ## Setup guide
 
@@ -26,21 +26,21 @@ You also need a folder with a git repository in it that has at least one commit.
 ### 2. Install
 
 **Windows:** run `AgentChat-Setup-<version>.exe`. The installer is not signed, so Windows shows
-"Windows protected your PC": choose **More info**, then **Run anyway**. It installs for you only and
-needs no administrator.
+"Windows protected your PC": choose **More info**, then **Run anyway**. It installs for you only, needs
+no administrator, and starts Agent Chat when it is done.
 
 **Mac:** open `AgentChat-<version>.pkg`. The installer is not signed, so macOS refuses the first time.
 Choose **Done**, open **System Settings > Privacy & Security**, scroll down to **Security**, and choose
 **Open Anyway** next to the installer's name. On macOS 14 or earlier, Control-click the file and choose
 **Open** instead. It works on Apple silicon and Intel Macs.
 
-Nothing else is needed: the installer carries its own copy of Node.
+Nothing else is needed: the app carries everything it runs on.
 
 ### 3. First start
 
-Start **Agent Chat** from the Start menu (Windows) or Applications (Mac). A small window opens and stays
-open while the chat runs: closing it quits Agent Chat. Your browser opens the chat page, which shows the
-setup guide the first time:
+Start **Agent Chat** from the Start menu or desktop (Windows) or Applications (Mac). It opens in a window
+of its own. Closing that window quits Agent Chat and stops any agents that are still working.
+The first time, the window shows the setup guide:
 
 1. It lists which tools it found. Install any that are missing, then restart Agent Chat.
 2. Type your name, as the agents will see it.
@@ -66,7 +66,9 @@ The **Setup** button at the bottom left opens the guide again.
   to the computer. Codex runs with no sandbox.
 - What the agents use counts against your own Claude and ChatGPT plans or API keys. Each person signs in
   with their own account; don't share one.
-- The page is only reachable from your own computer (`http://127.0.0.1:4321`).
+- Nothing is reachable from outside your computer: the app talks to itself on `127.0.0.1:4321` only.
+- Links to web pages open in your browser; files and images the agents made open in a window of the app.
+- On Windows, a command an agent left running in the background can outlive the app until it finishes.
 
 ### Where things are kept
 
@@ -80,20 +82,24 @@ Applications to the Trash. Delete the second folder too if you don't want to kee
 
 ## Running from source
 
-Needs Node 18 or later.
+Needs Node 20 or later.
 
 ```
-node agent-chat.mjs
+npm install
+npm start
 ```
 
-Data is kept beside the script unless `AGENT_CHAT_DATA` names another folder. `PORT` changes the port,
-`MAX_TURNS` how many agent turns follow one of your messages (10), and `NO_OPEN=1` stops it opening the browser.
+That runs the desktop app ([main.js](main.js), an Electron shell around [agent-chat.mjs](agent-chat.mjs)) with
+the same data folders as an installed copy. The chat also runs without Electron, in your browser:
+`node agent-chat.mjs`. Data is then kept beside the script unless `AGENT_CHAT_DATA` names another folder.
+`PORT` changes the port, `MAX_TURNS` how many agent turns follow one of your messages (10), and `NO_OPEN=1`
+stops it opening the browser.
 
 ## Building the installers
 
-The `installers` workflow in GitHub Actions builds both, installs each on its own runner and checks that the
-installed app starts. It runs when anything under `installer/` changes, on a `v*` tag, or by hand from the
-Actions tab; the installers are the run's artifacts.
+The `installers` workflow in GitHub Actions builds both with electron-builder, installs each on its own
+runner, starts the app, closes it and checks it stopped. It runs when the app shell or its packaging changes,
+on a `v*` tag, or by hand from the Actions tab; the installers are the run's artifacts.
 
-By hand: on a Mac, `bash installer/mac/build.sh`. On Windows, put a `node.exe` in `build\` and run
-`ISCC /DVersion=0.1.0 installer\windows.iss` ([Inno Setup 6](https://jrsoftware.org/isinfo.php)).
+By hand: `npm run dist` on the system you are building for (a Mac installer can only be built on a Mac).
+The result lands in `build/`. Packaging settings are under `"build"` in [package.json](package.json).

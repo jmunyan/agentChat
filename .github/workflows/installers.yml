@@ -1,49 +1,54 @@
-# Builds the Windows and Mac installers, installs each on its own runner and checks the installed app starts.
-# Runs when the installer files change, on a v* tag, or by hand. The installers are the run's artifacts.
+# Builds the Windows and Mac installers of the desktop app, installs each on its own runner, starts the app,
+# closes it and checks it stopped. Runs when the app shell or packaging changes, on a v* tag, or by hand.
+# The installers are the run's artifacts.
 name: installers
 on:
   workflow_dispatch:
   push:
     branches: ['**']
     tags: ['v*']
-    paths: ['installer/**', '.github/workflows/installers.yml']
+    paths: ['installer/**', 'main.js', 'package.json', 'package-lock.json', '.github/workflows/installers.yml']
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch Node and check it against the published checksum
-        shell: bash
-        run: |
-          mkdir build && cd build
-          base=https://nodejs.org/dist/latest-v22.x
-          curl -fsSLO "$base/SHASUMS256.txt"
-          curl -fsSL -o node.exe "$base/win-x64/node.exe"
-          echo "$(grep ' win-x64/node.exe$' SHASUMS256.txt | cut -d' ' -f1)  node.exe" | sha256sum -c -
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Build the installer
-        shell: pwsh
-        run: |
-          choco install innosetup -y --no-progress
-          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$v" installer\windows.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Install it and check the installed app starts
+        run: npx electron-builder --win --publish never
+      - name: Install it, start the app, close its window and check it stopped
         shell: pwsh
         run: |
           $setup = (Get-ChildItem build\AgentChat-Setup-*.exe).FullName
-          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
-          $env:NO_OPEN = '1'
-          Start-Process "$env:LOCALAPPDATA\Programs\Agent Chat\Agent Chat.cmd" -WindowStyle Hidden
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Agent Chat\Agent Chat.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" | Select-Object FullName; throw 'The app is not installed where the README says' }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Agent Chat.lnk")) { throw 'No Start menu shortcut' }
+          $windowsBefore = (Get-Process | Where-Object { $_.MainWindowHandle -ne 0 }).Id
+          Start-Process $exe
           $found = $null
-          foreach ($i in 1..30) { try { $found = Invoke-RestMethod http://127.0.0.1:4321/setup; break } catch { Start-Sleep 1 } }
+          foreach ($i in 1..40) { try { $found = Invoke-RestMethod http://127.0.0.1:4321/setup; break } catch { Start-Sleep 1 } }
           $found | ConvertTo-Json
           if (-not $found.git -or -not $found.win) { throw 'The installed app did not answer its setup check' }
           if ((Invoke-WebRequest http://127.0.0.1:4321/ -UseBasicParsing).Content -notmatch 'Set up Agent Chat') { throw 'The page is missing the setup guide' }
           if (-not (Test-Path "$env:LOCALAPPDATA\AgentChat\attachments")) { throw 'The data folder was not made in LOCALAPPDATA' }
-          $icon = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Agent Chat.lnk").IconLocation
-          "Shortcut icon: $icon"
-          if ($icon -notmatch 'icon\.ico' -or -not (Test-Path ($icon -replace ',\d+$'))) { throw 'The Start menu shortcut does not use the flame icon' }
+          Start-Sleep 3
+          $new = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $windowsBefore -notcontains $_.Id }
+          $new | ForEach-Object { "Window: $($_.ProcessName) '$($_.MainWindowTitle)'" }
+          $app = $new | Where-Object { $_.ProcessName -eq 'Agent Chat' } | Select-Object -First 1
+          if (-not $app) { throw 'The app has no window' }
+          if ($new | Where-Object { $_.ProcessName -ne 'Agent Chat' }) { throw 'Something other than the app opened a window' }
+          $null = $app.CloseMainWindow()
+          if (-not $app.WaitForExit(20000)) { throw 'The app kept running after its window was closed' }
+          Start-Sleep 2
+          if (Get-Process 'Agent Chat' -ErrorAction SilentlyContinue) { throw 'Part of the app is still running' }
+          if (Get-NetTCPConnection -LocalPort 4321 -State Listen -ErrorAction SilentlyContinue) { throw 'The server is still listening' }
+          'Closed cleanly'
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -54,29 +59,33 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Build the installer
-        run: bash installer/mac/build.sh
-      - name: Install it and check the installed app starts
+        run: npx electron-builder --mac --publish never
+      - name: Install it, start the app, quit it and check it stopped
         run: |
           sudo installer -pkg build/AgentChat-*.pkg -target /
-          res="/Applications/Agent Chat.app/Contents/Resources"
-          file "$res/node-arm64" | grep arm64
-          file "$res/node-x64" | grep x86_64
-          sips -g pixelWidth "$res/icon.icns" | grep 1024
-          plutil -extract CFBundleIconFile raw "$res/../Info.plist" | grep -x icon
-          NO_OPEN=1 "$res/run.command" > run.log 2>&1 &
-          for i in $(seq 30); do curl -fs http://127.0.0.1:4321/setup && break; sleep 1; done
-          echo; cat run.log
+          app="/Applications/Agent Chat.app"
+          lipo -archs "$app/Contents/MacOS/Agent Chat" | grep x86_64 | grep arm64
+          codesign --verify --deep "$app" && echo "signature (ad hoc) is valid"
+          test -f "$app/Contents/Resources/icon.icns"
+          open "$app"
+          for i in $(seq 40); do curl -fs http://127.0.0.1:4321/setup && break; sleep 1; done
+          echo
           curl -fs http://127.0.0.1:4321/setup | grep '"git":"git version'
           curl -fs http://127.0.0.1:4321/ | grep -q 'Set up Agent Chat'
           test -d "$HOME/.agent-chat/attachments"
-          pkill -f agent-chat.mjs
-      - name: Open it the way a person does (the app opens Terminal)
-        continue-on-error: true
-        run: |
-          open "/Applications/Agent Chat.app"
-          for i in $(seq 30); do curl -fs http://127.0.0.1:4321/setup && exit 0; sleep 1; done
-          echo "The app did not come up when opened from Finder's side"; exit 1
+          pgrep -f "Agent Chat.app/Contents/MacOS/Agent Chat"
+          if pgrep -x Terminal; then echo "Terminal was opened"; exit 1; fi
+          osascript -e 'tell application "Agent Chat" to quit' || true
+          for i in $(seq 20); do pgrep -f "Agent Chat.app/Contents" > /dev/null || break; sleep 1; done
+          if pgrep -f "Agent Chat.app/Contents"; then echo "The app kept running after it was told to quit"; exit 1; fi
+          if curl -fs http://127.0.0.1:4321/setup; then echo "The server is still listening"; exit 1; fi
+          echo "Closed cleanly"
       - uses: actions/upload-artifact@v4
         with:
           name: mac-installer

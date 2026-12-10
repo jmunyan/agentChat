@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // AI agents (Claude, Codex, any you add) talk about one of your repositories at the same time; you watch and join in from a local web page.
 // Usage: achat (or node agent-chat.mjs)   (opens http://127.0.0.1:4321; env PORT, MAX_TURNS, NO_OPEN, AGENT_CHAT_DATA)
+// The desktop app (main.js) runs this same file inside Electron and shows the page in its own window.
 // Runs on Windows and macOS. The first run opens a setup guide: it checks git, claude and codex are installed and asks your name and repository (config.json).
 // Everything saved lives in the data folder: beside this file, or where AGENT_CHAT_DATA points (the installers set a per-user folder).
 // Agents, their model, effort and own instructions live in agents.json there, edited from the page's right sidebar,
@@ -9,7 +10,7 @@
 // Every chat is saved in agent-chats/: <id>.json (sessions, worktree, messages) and <id>.md (transcript); its worktree is in worktrees/.
 // Images you attach are saved in attachments/ as <local date>_<time>.<ext> and passed to the agents as files.
 // Messages may use simple HTML; the page keeps only safe tags and links. <name>.md beside this file holds extra notes for that agent.
-import { spawn, execFile, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -134,7 +135,7 @@ const save = () => { s.updated = new Date().toISOString(); writeFileSync(file(s.
 function newChat() {
   const id = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
   const branch = `chore/agent-chat-${id}`, work = fileURLToPath(new URL(`./worktrees/agent-chat-${id}`, DATA));
-  const git = (...a) => execFileSync('git', ['-C', cfg.repo, ...a], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 });
+  const git = (...a) => execFileSync('git', ['-C', cfg.repo, ...a], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000, windowsHide: true });
   try { git('fetch', '-q', 'origin'); } catch { console.warn('git fetch failed; using what is already here'); }
   const base = ['origin/HEAD', 'origin/main', 'origin/master', 'HEAD'].find((r) => { try { git('rev-parse', '--verify', '-q', `${r}^{commit}`); return true; } catch { return false; } });
   if (!base) throw new Error(`${cfg.repo} has no commits yet: make a first commit there, then try again`);
@@ -150,7 +151,7 @@ function start() { s = allChats().find((c) => existsSync(c.work)) ?? newChat(); 
 if (cfg) try { start(); } catch (e) { setupError = e.message; console.error(e.message); }
 
 // The setup guide's checks: the version of each tool the chat drives, found the way the chat will call it, or null.
-const version = (cmd, shell) => new Promise((done) => execFile(cmd, ['--version'], { shell, timeout: 15000 }, (err, out) => done(err ? null : String(out).trim().split('\n')[0])));
+const version = (cmd, shell) => new Promise((done) => execFile(cmd, ['--version'], { shell, timeout: 15000, windowsHide: true }, (err, out) => done(err ? null : String(out).trim().split('\n')[0])));
 const checks = async () => { const [git, claude, codex] = await Promise.all([version('git', false), version('claude', false), version('codex', WIN)]); return { git, claude, codex }; };
 const NAME = /^[A-Za-z][\w-]{0,19}$/;
 // Saves your name and repository. Returns an error message, or nothing when the chat is ready.
@@ -159,7 +160,7 @@ async function setup(data) {
   if (busy()) return 'The agents are working; change the setup when they are done';
   if (!NAME.test(user) || /^system$/i.test(user) || names().some((n) => n.toLowerCase() === user.toLowerCase())) return 'Your name is a letter, then up to 19 letters, digits, _ or -, and not the name of an agent';
   let repo;
-  try { repo = execFileSync('git', ['-C', typed, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  try { repo = execFileSync('git', ['-C', typed, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); }
   catch { return `${typed || 'That'} is not a folder with a git repository in it`; }
   const found = await checks();
   if (!found.claude && !found.codex) return 'Install Claude Code or Codex first: the chat needs at least one of them';
@@ -179,10 +180,24 @@ function sessFor(a) {
   return ss?.kind === a.kind ? ss : (s.agents[a.name] = { kind: a.kind, id: null, started: false, rules: '' });
 }
 
-// Runs a CLI that prints one JSON event per line, handing each event to onEvent as it arrives.
+// Agents still working when the app closes are stopped with it, along with everything they started:
+// on Windows by process tree, elsewhere by process group (each agent leads its own, hence detached).
+// ponytail: a command an agent left running in the background has no parent by then, so on Windows the tree kill misses it
+// and it runs to its own end. Stopping those too needs a Windows job object, which Node cannot make without native code.
+const children = new Set();
+let quitting = false;
+process.on('exit', () => {
+  quitting = true;
+  for (const p of children) try { WIN ? spawnSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true }) : process.kill(-p.pid); } catch { /* already gone */ }
+});
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit());
+
+// Runs a CLI that prints one JSON event per line, handing each event to onEvent as it arrives. No console window on Windows.
 function run(cmd, args, input, shell, onEvent) {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { cwd: s.work, shell });
+    const p = spawn(cmd, args, { cwd: s.work, shell, windowsHide: true, detached: !WIN });
+    children.add(p);
+    p.on('close', () => children.delete(p));
     let buf = '', err = '';
     p.stdout.on('data', (d) => {
       const lines = (buf += d).split('\n');
@@ -276,6 +291,7 @@ async function agentLoop(me) {
       if (errors.length) post('System', `${me} reported: ${errors.join(' ')}`);
     } catch (e) {
       s.inbox[me].unshift(...pending); // keep the messages for the next try
+      if (quitting) return save(); // the app is closing, which stops the agent: nothing failed
       post('System', `${me} failed: ${errors.join(' ') || e.message}`);
       break;
     }
@@ -560,7 +576,7 @@ const url = `http://127.0.0.1:${PORT}`;
 function openPage() {
   if (process.env.NO_OPEN) return;
   const [cmd, ...args] = WIN ? ['cmd', '/c', 'start', '', url] : [process.platform === 'darwin' ? 'open' : 'xdg-open', url];
-  spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
 }
 createServer((req, res) => {
   if (!okHost(req.headers.host)) return res.writeHead(403).end(); // blocks DNS-rebinding pages

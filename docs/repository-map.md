@@ -41,6 +41,7 @@ The file is divided by comment banners. In order:
 | `// --- agents ---` | `KINDS`: one entry per kind of agent, with its icon, effort levels, model names and an `ask` function that runs its command-line tool. Then the roster (`agents`, saved in `agents.json`), `mentioned` for `@Name`, and the rules every agent is given. |
 | `// --- saved chats ---` | Loading and saving chats, `newChat` (makes the branch and working copy), `start`, the setup guide's tool checks and `setup`, `sessFor`, the stop-on-quit hook, and `run` (starts a tool and reads its JSON events). |
 | `// --- the running chat ---` | Live state and the logic of a conversation: `post`, `replyTargets`, `agentLoop`, `say`, `editAgents`, `saveImage`, `switchTo`. Also `push`, `note` and `snapshot`, which send updates to the page. |
+| `// --- updates ---` | `update`: asks GitHub whether there is newer chat code, and downloads it. See [Updates](updates.md). |
 | `// --- web page ---` | `PAGE`, one template string holding the page's HTML, CSS and script. Then the HTTP server and its routes. |
 
 The page's script, inside `PAGE`, is written densely on few lines. Its parts, in order: the HTML cleaner
@@ -49,8 +50,9 @@ dialog, the setup guide (`openSetup`), the event stream handler, image upload, a
 
 ## Inside `main.js`
 
-Top to bottom: single-instance lock, choosing the data folder, fixing `PATH` on macOS, importing
-`agent-chat.mjs`, then `open`, which creates the window and decides where links go.
+Top to bottom: single-instance lock, choosing the data folder, fixing `PATH` on macOS, `loadChat`, which
+imports the installed `agent-chat.mjs` or a downloaded newer copy (see [Updates](updates.md)), then `open`, which creates the window, decides where links go, and lends the server
+the folder dialog.
 See [Architecture](architecture.md#starting-up).
 
 ## The promo page

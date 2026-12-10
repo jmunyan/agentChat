@@ -32,6 +32,7 @@ Running `npm start` therefore shares chats and settings with an installed copy o
     <date>_<time>.<ext>    images the user attached
   worktrees/
     agent-chat-<id>/       one chat's working copy of the repository
+  update/                  newer chat code the Update button downloaded; see Updates
 ```
 
 `<id>` is the UTC date and time the chat was created, as 14 digits (`20261209201341`).
@@ -50,8 +51,10 @@ Written by the setup guide. Without it, the page shows only the guide.
 
 - `user`: the name on the user's messages and in the agents' rules. A letter, then up to 19 letters,
   digits, `_` or `-`. Not `System` and not an agent's name.
-- `repo`: the top folder of the git repository, as git reports it. The setup guide accepts any folder
-  inside a repository, a path in quotes, and a leading `~`.
+- `repo`: the top folder of the git repository, as git reports it. Any folder inside a repository
+  is accepted. Where the path is typed (see
+  [Choosing the project folder](architecture.md#choosing-the-project-folder)), it may be in quotes or
+  start with `~`.
 
 Changing the repository later affects new chats only. Existing chats keep the working copy they were
 made with.
@@ -108,6 +111,7 @@ each. Images are shared by all chats and passed to the agents as file paths.
 | `PORT` | `4321` | The port the local server listens on. Read by both `agent-chat.mjs` and `main.js`. |
 | `MAX_TURNS` | `10` | How many agent turns one user message allows, in total. |
 | `NO_OPEN` | unset | When set, the server does not open the system browser. The desktop app always sets it. |
+| `AGENT_CHAT_UPDATE_URL` | The `main` branch of `jmunyan/agentChat` on GitHub | Where the Update button reads new code from. Setting it also turns updates on when the app is run from a checkout. See [Updates](updates.md#trying-it-without-github). |
 
 ## Settings that live in the code
 

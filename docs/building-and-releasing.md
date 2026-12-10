@@ -119,8 +119,10 @@ GitHub and can simply be run again.
    conversation with both agents, and close the window while one is working.
 5. Send the two files to whoever needs them.
 
-There is no automatic update. A user gets a new version by running the new installer over the old one;
-their data folder is not touched.
+A new installer is needed only for changes outside the chat code: `main.js`, Electron, the icon,
+`package.json`. Everything in `agent-chat.mjs` and `codex.md` reaches users through the Update button as
+soon as it is on `main`, with no build; see [Updates](updates.md). Running a new installer over an old
+copy leaves the data folder alone and takes precedence over any earlier download.
 
 ## Signing
 

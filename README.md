@@ -59,8 +59,7 @@ The first time it opens, Agent Chat shows a short setup guide:
 1. **The tools it found.** Git, Claude Code and Codex each get a tick or a cross. A cross comes with the
    command to install that tool. After installing one, close Agent Chat and open it again.
 2. **Your name.** This is what the assistants will call you.
-3. **Your project.** Type the full path of your project folder, for example
-   `C:\Users\you\code\my-project` or `/Users/you/code/my-project`.
+3. **Your project.** Choose **Choose folder…** and pick your project folder in the window that opens.
 
 Choose **Start chatting**. You can reopen this guide later with the **Setup** button at the bottom left.
 
@@ -114,6 +113,19 @@ This is the part worth reading before you start.
 - **Nothing leaves your computer except what the assistants themselves send** to Anthropic and OpenAI in
   the normal course of their work. Agent Chat has no account, no server, and never sees your sign-ins.
 
+## Getting new versions
+
+You do not need to run the installer again for most changes. When a newer version is ready, the
+**Check for updates** button at the bottom left reads **Update available**. Press it and confirm: Agent Chat
+downloads the new version, closes and opens again, a few seconds in all. Your chats and settings are kept.
+
+It will not update while assistants are working. If an update ever misbehaves, press Alt to show the menu
+bar (on a Mac it is always at the top of the screen) and choose **Updates > Go back to the installed
+version**.
+
+Now and then a change needs a fresh installer, and you will be told when one does. Running it over the
+old copy keeps everything.
+
 ## Closing it
 
 Close the window. That quits Agent Chat and stops any assistant that is still working. Your chats are saved
@@ -128,7 +140,7 @@ carry on until it finishes by itself.
 | --- | --- |
 | A cross next to a tool you have installed | Close Agent Chat and open it again. It can only find tools that were installed before it started. On Windows, make sure Claude Code was installed with the PowerShell command above. |
 | "Claude failed: ..." or "Codex failed: ..." in the chat | The message quotes the assistant's own error. Usually it is not signed in, or has hit its usage limit. Open a terminal, run `claude` or `codex`, and sort it out there. |
-| "... is not a folder with a git repository in it" | The path is wrong, or the folder is not under git yet. In a terminal, in that folder, run `git init`, then make a first commit. |
+| "... is not a folder with a git repository in it" | The folder you chose is not under git yet. In a terminal, in that folder, run `git init`, then make a first commit. |
 | "... has no commits yet" | The project needs one commit before the assistants can work on it. |
 | "Install Claude Code or Codex first" | Neither assistant was found. See "What you need first". |
 | An assistant never replies | Look at its card on the right to see what it is doing. Some questions take minutes. **Stop after this turn** ends it. |
@@ -147,7 +159,8 @@ table too if you do not want to keep your chats.
 
 ## For developers
 
-Everything about how Agent Chat is built, configured, packaged and released is in [docs/](docs/README.md).
+Everything about how Agent Chat is built, configured, packaged, updated and released is in
+[docs/](docs/README.md).
 To run it from source:
 
 ```

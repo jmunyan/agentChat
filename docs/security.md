@@ -89,8 +89,25 @@ Node, runs sandboxed, and there is no preload script. On top of that:
 - any other link opens in the user's browser, and only if it is `http`, `https` or `mailto`;
 - everything else is refused.
 
-Keep it that way. If the page ever needs something only the app can do, such as a folder picker, add one
-narrow function through a preload script rather than turning on Node access.
+Keep it that way. The one thing the page needs from the app, the folder dialog in the setup guide, goes
+through the server instead (`POST /pick`), and gives back nothing but a path the user chose. If the page
+ever needs more, add one narrow function in the same way, or through a preload script, rather than turning
+on Node access.
+
+## Updates
+
+The Update button downloads `agent-chat.mjs` and `codex.md` from the `main` branch of the project's
+GitHub repository and runs them from then on. That code has the user's full access, like the rest of the
+app.
+
+- The download is over HTTPS from `raw.githubusercontent.com`. There is no signature beyond that.
+- Anyone who can push to `main` can run code on every machine that presses the button. Keep the list of
+  people with write access short, protect the branch, and use two-factor sign-in on the account.
+- Nothing is downloaded without the user pressing the button and confirming. The check at start only
+  compares; it changes nothing.
+- The address can be changed only through an environment variable on the user's own machine.
+- A download that will not load is discarded, and the menu offers a way back to the installed copy. See
+  [Updates](updates.md#getting-back-from-a-bad-update).
 
 ## The installers
 

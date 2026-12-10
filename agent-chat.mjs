@@ -12,7 +12,7 @@
 // Messages may use simple HTML; the page keeps only safe tags and links. <name>.md beside this file holds extra notes for that agent.
 import { spawn, spawnSync, execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, extname, resolve, sep } from 'node:path';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
@@ -353,6 +353,33 @@ function switchTo(id) {
   save(); pushSnapshot();
 }
 
+// --- updates ---
+// The installed app can replace this file and codex.md with the newest ones on GitHub, without a new installer.
+// main.js lends UPD ({ dir, bundled, relaunch }) and decides at each start which copy runs; see docs/updates.md.
+// Run from a checkout there is no UPD: update with git there.
+const UPD = globalThis.agentChatUpdate;
+const UPDATE_URL = process.env.AGENT_CHAT_UPDATE_URL || 'https://raw.githubusercontent.com/jmunyan/agentChat/main/';
+const UPDATED = ['agent-chat.mjs', 'codex.md'];
+const lf = (t) => t.replace(/\r\n/g, '\n'); // a copy checked out on Windows has other line ends than GitHub serves
+// Says whether GitHub has other code than what is running. With apply, saves it and restarts the app into it.
+async function update(apply) {
+  let fresh;
+  try {
+    fresh = await Promise.all(UPDATED.map(async (f) => {
+      const r = await fetch(UPDATE_URL + f, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(`it answered ${r.status} for ${f}`);
+      return r.text();
+    }));
+  } catch (e) { throw new Error(`Could not get the update from GitHub: ${e.message}`); }
+  const available = UPDATED.some((f, i) => lf(readFileSync(new URL(f, import.meta.url), 'utf8')) !== lf(fresh[i]));
+  if (!available || !apply) return { available };
+  mkdirSync(UPD.dir, { recursive: true });
+  UPDATED.forEach((f, i) => writeFileSync(join(UPD.dir, f), fresh[i]));
+  writeFileSync(join(UPD.dir, 'for'), UPD.bundled); // which installed copy this update replaces
+  setTimeout(UPD.relaunch, 300); // once the answer below has gone out
+  return { available, restarting: true };
+}
+
 // --- web page ---
 // The tab icon is the Argo Industries flame, inline.
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Agent chat</title>
@@ -385,7 +412,7 @@ dialog textarea{min-height:200px;max-height:50vh;resize:vertical}dialog input[ty
 .actions{display:flex;gap:8px}.grow{flex:1}button.danger{background:transparent;color:var(--sys);border:1px solid var(--sys)}button.danger:hover{background:var(--sys);color:#fff}
 #dlg-error{color:var(--sys);font-size:13px;margin:0;min-height:1em}
 body.agents-closed aside#right{display:none}
-#setup{width:min(720px,94vw)}#setup h3{margin:6px 0 0;font-size:14px}#setup p{margin:0;font-size:14px}#setup .warn{border-left:3px solid #d4a017;padding-left:10px}
+#setup{width:min(720px,94vw)}#setup [hidden]{display:none}#s-chosen{align-self:center;font-size:14px;overflow-wrap:anywhere}#setup h3{margin:6px 0 0;font-size:14px}#setup p{margin:0;font-size:14px}#setup .warn{border-left:3px solid #d4a017;padding-left:10px}
 #checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px}#checks .ok b{color:#1a7f37}#checks .no b{color:var(--sys)}#checks small{color:var(--mute)}
 #setup code{background:var(--bg);padding:1px 5px;border-radius:4px;font:13px ui-monospace,monospace}#setup a{color:var(--john)}
 .col{flex:1;display:flex;flex-direction:column;min-width:0}
@@ -427,7 +454,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 #pending button{position:absolute;top:-8px;right:-8px;min-height:0;width:24px;height:24px;padding:0;border-radius:12px;background:var(--fg);color:var(--bg)}
 @media(max-width:1200px){aside#right{position:fixed;top:0;right:0;bottom:0;z-index:5;box-shadow:-8px 0 24px #0005}}@media(max-width:700px){aside{display:none}}
 </style></head><body>
-<aside aria-label="Chats"><button id="new" type="button">New chat</button><h2>Chats</h2><ul id="chats"></ul><button type="button" class="plain" id="setup-open" style="margin-bottom:12px">Setup</button></aside>
+<aside aria-label="Chats"><button id="new" type="button">New chat</button><h2>Chats</h2><ul id="chats"></ul><button type="button" class="plain" id="update" hidden>Check for updates</button><button type="button" class="plain" id="setup-open" style="margin-bottom:12px">Setup</button></aside>
 <div class="col">
 <header><h1 id="title">Agent chat</h1><span id="branch"></span><span id="status" role="status"></span><button class="plain" id="stop" type="button">Stop after this turn</button>
 <button class="icon" id="toggle" type="button" aria-controls="right" aria-label="Agents panel" title="Show or hide the agents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20H2V4h14v16zm2-12h4V4h-4v4zm0 12h4v-4h-4v4zm0-6h4v-4h-4v4z"/></svg></button></header>
@@ -452,7 +479,8 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-vis
 <p>Each tool must be signed in too: open a terminal, run <code>claude</code> (and <code>codex</code>) once and sign in there. Agent Chat starts those programs as you and never sees your sign-in. Installed one just now? Close Agent Chat and start it again so it is found.</p>
 <div class="actions"><button type="button" class="plain" id="recheck">Check again</button></div>
 <h3>2. You</h3><label>Your name, as the agents will see it<input id="s-user" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]*" title="A letter, then letters, digits, _ or -"></label>
-<h3>3. The repository they work in</h3><label>Full path of a folder that holds a git repository<input id="s-repo" required placeholder="C:\\Users\\you\\code\\my-project   or   /Users/you/code/my-project"></label>
+<h3>3. The repository they work in</h3><label id="s-typed">Full path of a folder that holds a git repository<input id="s-repo" required placeholder="C:\\Users\\you\\code\\my-project   or   /Users/you/code/my-project"></label>
+<div class="actions" id="s-picked" hidden><button type="button" class="plain" id="s-pick">Choose folder…</button><output id="s-chosen" for="s-pick"></output></div>
 <p>Every chat gets its own branch and its own working copy of the repository, so your checkout is never touched.</p>
 <p class="warn">In that working copy the agents run commands and edit files without asking first, with your access to this computer. What they use counts against your own Claude and ChatGPT plans.</p>
 <p id="setup-error" role="alert" style="color:var(--sys)"></p>
@@ -540,10 +568,22 @@ const how=v.win?{git:'Install <a href="https://git-scm.com/downloads">Git for Wi
 :{git:'In Terminal, run <code>xcode-select --install</code>',claude:'In Terminal, run <code>curl -fsSL https://claude.ai/install.sh | bash</code>'};
 how.codex='Optional. Run <code>npm install -g @openai/codex</code>, or see <a href="https://developers.openai.com/codex/cli">the Codex CLI page</a>.';
 $('checks').replaceChildren(...[['git','Git'],['claude','Claude Code'],['codex','Codex']].map(([k,n])=>el('li',{className:v[k]?'ok':'no'},el('b',{textContent:(v[k]?'✓ ':'✗ ')+n}),' ',...(v[k]?[el('small',{textContent:v[k]})]:html('not found. '+how[k])))));
-if(!sd.open){$('s-user').value=v.user;$('s-repo').value=v.repo;$('setup-error').textContent=v.error;$('s-cancel').hidden=!ready;sd.showModal()}}
+// In the desktop app the folder is chosen in the system's own dialog; in a browser, which cannot see folder paths, it is typed.
+$('s-typed').hidden=v.picker;$('s-picked').hidden=!v.picker;$('s-repo').required=!v.picker;
+if(!sd.open){$('s-user').value=v.user;$('s-repo').value=v.repo;showRepo();$('setup-error').textContent=v.error;$('s-cancel').hidden=!ready;sd.showModal()}}
+const showRepo=()=>{$('s-chosen').textContent=$('s-repo').value||'No folder chosen yet'};
+$('s-pick').onclick=async()=>{const {path}=await(await send('/pick')).json();if(path){$('s-repo').value=path;showRepo();$('setup-error').textContent=''}};
 sd.oncancel=e=>{if(!ready)e.preventDefault()};$('s-cancel').onclick=()=>sd.close();$('recheck').onclick=openSetup;$('setup-open').onclick=openSetup;
-$('setup-form').onsubmit=async e=>{e.preventDefault();$('s-save').disabled=true;const r=await send('/setup',{user:$('s-user').value,repo:$('s-repo').value});$('s-save').disabled=false;
+$('setup-form').onsubmit=async e=>{e.preventDefault();if(!$('s-repo').value)return $('setup-error').textContent='Choose your project folder first';$('s-save').disabled=true;const r=await send('/setup',{user:$('s-user').value,repo:$('s-repo').value});$('s-save').disabled=false;
 if(r.ok)sd.close();else $('setup-error').textContent=await r.text()};
+// Updates: offered only by the installed app. Asked once at the start, and again when the button is pressed.
+const ub=$('update');async function checkUpdate(){const r=await send('/update');if(r.status===404)return null;ub.hidden=false;
+if(!r.ok){ub.title=await r.text();return null}const {available}=await r.json();ub.title='';ub.textContent=available?'Update available':'Check for updates';return available}
+ub.onclick=async()=>{ub.disabled=true;ub.textContent='Checking…';const a=await checkUpdate();ub.disabled=false;
+if(a===null){ub.textContent='Check for updates';return alert(ub.title||'Updates are not available here.')}if(!a){ub.textContent='Up to date';return}
+if(!confirm('A newer version of Agent Chat is ready. Install it and restart now?'))return;
+const r=await send('/update',{apply:true});if(!r.ok)alert(await r.text())};
+checkUpdate();
 new EventSource('/events').onmessage=e=>{const v=JSON.parse(e.data);if(v.setup){ready=false;return openSetup()}
 if(v.current)current=v.current;if(v.work)work=v.work;if(v.reset){ready=true;me=v.user;document.title=v.project+' agent chat';log.textContent='';$('title').textContent=document.title;act=v.activity||{}}
 else if(v.activity)addAct(v.activity);
@@ -589,7 +629,7 @@ createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/setup') {
     checks().then((found) => res.writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify({ ...found, win: WIN, user: cfg?.user ?? '', repo: cfg?.repo ?? '', error: setupError })));
+      .end(JSON.stringify({ ...found, win: WIN, user: cfg?.user ?? '', repo: cfg?.repo ?? '', error: setupError, picker: !!globalThis.pickFolder })));
     return;
   }
   const image = req.method === 'GET' && req.url.startsWith('/attachments/') && decodeURIComponent(req.url.slice(13));
@@ -628,6 +668,14 @@ createServer((req, res) => {
       try { data = JSON.parse(body || '{}'); } catch { return res.writeHead(400).end(); }
       const refuse = (code, text) => res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }).end(text);
       try {
+      // The desktop app (main.js) lends its folder dialog as pickFolder. Answers the folder chosen, or '' when the dialog was cancelled.
+      const answer = (v) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(v));
+      if (req.url === '/pick') return answer({ path: (await globalThis.pickFolder?.()) || '' });
+      if (req.url === '/update') {
+        if (!UPD) return res.writeHead(404).end();
+        if (data.apply && busy()) return refuse(400, 'The agents are working; update when they are done');
+        return answer(await update(!!data.apply));
+      }
       if (req.url === '/setup') { const error = await setup(data); if (error) return refuse(400, error); }
       else if (!s) return refuse(409, 'Finish the setup first');
       else if (req.url === '/say') {

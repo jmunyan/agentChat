@@ -18,6 +18,8 @@ Why is explained in [Security](security.md).
 | `GET /attachments/<name>` | | Serves one attached image. The name must match the pattern the server itself uses for saved images. | `200` or `404` |
 | `GET /worktree/<path>` | | Serves one file from the open chat's working copy, so agents can link to things they made. | `200` or `404` |
 | `POST /upload` | The image bytes, with an image `Content-Type` | Saves an image to `attachments/`. PNG, JPEG, GIF or WebP, up to 20 MB. | `200` `{ "name": "…" }`, or `413` |
+| `POST /update` | `{ "apply"? }` | Asks GitHub whether there is newer chat code. With `apply: true`, also downloads it and restarts the app. Works before setup is finished. | `200` `{ "available": true \| false, "restarting"? }`; `404` when not the installed app; `400` if agents are working; `500` with a message if GitHub cannot be reached |
+| `POST /pick` | | Opens the desktop app's folder dialog and waits for the user. Works before setup is finished. | `200` `{ "path": "…" }`; the path is empty if the dialog was cancelled or there is no dialog |
 | `POST /setup` | `{ "user", "repo" }` | Checks and saves the user's name and repository, and opens or creates a chat. | `204`, or `400` with a message |
 | `POST /say` | `{ "text", "images"?, "to"? }` | Sends the user's message. `images` are names returned by `/upload`. `to` lists agent names and overrides any `@Name` in the text. | `204` |
 | `POST /open` | `{ "id" }` | Switches to a saved chat, or to a new one when `id` is `"new"`. Ignored while agents are working. | `204`, or `500` with a message if git refuses the new working copy |
@@ -28,7 +30,7 @@ Details the table leaves out:
 
 - Every `POST` except `/upload` must have a `Content-Type` of exactly `application/json`, with nothing
   after it. A `POST` with any other content type gets `404`.
-- Before setup is finished, every JSON `POST` other than `/setup` gets `409`. `/upload` is not held back.
+- Before setup is finished, every JSON `POST` other than `/setup`, `/pick` and `/update` gets `409`. `/upload` is not held back.
 - A JSON `POST` to a path that is not in the table gets `204` and does nothing.
 - A body that is not valid JSON gets `400` with no message.
 - Any other request gets `404`.
@@ -39,12 +41,13 @@ Error bodies are plain text, written to be shown to the user as they are.
 
 ```json
 { "git": "git version 2.47.1", "claude": "2.1.330 (Claude Code)", "codex": null,
-  "win": true, "user": "Sam", "repo": "C:/Users/sam/code/storefront", "error": "" }
+  "win": true, "user": "Sam", "repo": "C:/Users/sam/code/storefront", "error": "", "picker": true }
 ```
 
 Each tool is its version line, or `null` if running it failed. Each is looked for in the same way the chat
 will later run it, so a tick here means the chat can start it. `error` holds the reason the last saved
-setup could not be opened at start, if any.
+setup could not be opened at start, if any. `picker` says whether `/pick` can open a folder dialog, which
+is true only in the desktop app.
 
 ### `/worktree/` details
 

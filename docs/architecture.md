@@ -117,9 +117,13 @@ In the desktop app, `main.js` runs first:
 2. Sets `NO_OPEN=1` and, unless already set, `AGENT_CHAT_DATA` to the per-user data folder.
 3. On macOS, asks the user's login shell for its `PATH`, because an app started from Finder gets a bare
    one that does not include `claude`, `codex` or Homebrew.
-4. Imports `agent-chat.mjs`, which starts the server.
+4. Imports `agent-chat.mjs`, which starts the server. In the installed app this is either the copy that
+   was installed or a newer one the Update button downloaded; `loadChat` decides. See
+   [Updates](updates.md#how-it-works).
 5. When Electron is ready, opens the window on `http://127.0.0.1:4321`. If the server is not listening
    yet, the load is retried every 300 ms.
+6. Lends the server its folder dialog, as `globalThis.pickFolder`. See
+   [Choosing the project folder](#choosing-the-project-folder).
 
 `agent-chat.mjs` itself, on load:
 
@@ -131,6 +135,20 @@ In the desktop app, `main.js` runs first:
 
 `main.js` must not `await app.whenReady()` at the top level. Electron holds its ready event until the main
 file has finished loading, so that would never return.
+
+## Choosing the project folder
+
+A web page cannot learn the full path of a folder the user picks, so the page cannot do this by itself.
+
+- In the desktop app, `main.js` sets `globalThis.pickFolder`, a function that opens the system's folder
+  dialog on the app's window and returns the folder chosen. The server and the shell share one process,
+  so the server can call it directly: the page posts to `/pick`, the server calls `pickFolder`, and the
+  path comes back in the answer. The page still has no access to Node and there is still no preload
+  script.
+- Run without Electron (`node agent-chat.mjs`), nothing sets `pickFolder`. `GET /setup` reports
+  `picker: false` and the setup guide shows a text field for the path instead.
+
+Either way the path is checked by `setup` in the same way before it is saved.
 
 ## Shutting down
 
